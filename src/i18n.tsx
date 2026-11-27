@@ -47,6 +47,7 @@ interface Translations {
   exportProof: string;
   resetProof: string;
   undo: string;
+  deleteBranch: string;
   solveProof: string;
   cancelSolve: string;
   nextExercise: string;
@@ -127,6 +128,7 @@ const translations: Record<Language, Translations> = {
     exportProof: "LaTeX",
     resetProof: "Réinitialiser",
     undo: "Annuler",
+    deleteBranch: "Supprimer",
     solveProof: "Résoudre",
     cancelSolve: "Arrêter",
     nextExercise: "Suivant",
@@ -215,6 +217,7 @@ const translations: Record<Language, Translations> = {
     exportProof: "LaTeX",
     resetProof: "Reset",
     undo: "Undo",
+    deleteBranch: "Delete",
     solveProof: "Solve",
     cancelSolve: "Cancel",
     nextExercise: "Next",

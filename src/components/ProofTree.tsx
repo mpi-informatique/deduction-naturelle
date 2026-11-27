@@ -56,16 +56,15 @@ const SequentDisplay: React.FC<{
   const sequentLatex = `${contextLatex}\\vdash ${renderFormulaLatex(goal, notationRule)}`;
 
   return (
-    <div
-      className={className}
-      onPointerDown={(e) => e.preventDefault()}
-      onMouseDown={(e) => e.preventDefault()}
-      onDoubleClick={(e) => e.preventDefault()}
-      onDragStart={(e) => e.preventDefault()}
+    <button
+      type="button"
+      className={`${className} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
+      aria-label={`${context.join(", ")} ⊢ ${goal}`.trim()}
+      aria-pressed={isSelected}
       onClick={onClick}
     >
       <Latex math={sequentLatex} className="select-none" />
-    </div>
+    </button>
   );
 };
 
@@ -146,7 +145,7 @@ export const ProofNodeDisplay: React.FC<ProofNodeDisplayProps> = ({
           context={node.sequent.context}
           goal={node.sequent.goal}
           isSelected={node === selectedNode}
-          isComplete={node.isComplete || !!node.rule}
+          isComplete={!node.isOpen}
           isAxiom={node.rule === "axiom"}
           onClick={() => onNodeClick(node)}
           notationRule={notationRule}

@@ -339,12 +339,25 @@ const App: React.FC = () => {
   const undo = useCallback(() => {
     stopSolving();
     if (proofTree?.undo()) {
+      setModalState(null);
       forceUpdate();
       showMessage(t.undidLastAction, "info");
     } else {
       showMessage(t.nothingToUndo, "error");
     }
   }, [proofTree, showMessage, forceUpdate, stopSolving, t]);
+
+  const deleteSelectedBranch = useCallback(() => {
+    if (proofTree?.deleteSelectedBranch()) {
+      stopSolving();
+      // Keep the edited tree if a solver result is queued for rendering.
+      proofTreeRef.current = proofTree;
+      setProofTree(proofTree);
+      setModalState(null);
+      setMessage(null);
+      forceUpdate();
+    }
+  }, [proofTree, stopSolving, forceUpdate]);
 
   const cancelSolve = useCallback(() => {
     stopSolving();
@@ -420,11 +433,15 @@ const App: React.FC = () => {
 
   const handleNodeClick = useCallback(
     (node: ProofNode) => {
-      if (!node.rule && !node.isComplete && proofTree) {
-        proofTree.selectedNode = node;
-        setIsRulesDrawerOpen(true);
-        forceUpdate();
+      if (!proofTree) return;
+      if (proofTree.selectedNode !== node) {
+        setModalState(null);
       }
+      proofTree.selectedNode = node;
+      if (node.isOpen) {
+        setIsRulesDrawerOpen(true);
+      }
+      forceUpdate();
     },
     [proofTree, forceUpdate],
   );
@@ -449,7 +466,7 @@ const App: React.FC = () => {
     (formula: Formula) => {
       stopSolving();
       const tree = proofTreeRef.current;
-      if (!tree) return;
+      if (!tree?.selectedNode?.isOpen) return;
 
       let result: ProofResult;
       switch (modalState?.action) {
@@ -558,7 +575,7 @@ const App: React.FC = () => {
       stopSolving();
       setModalState(null);
 
-      if (!proofTree || !proofTree.selectedNode) {
+      if (!proofTree?.selectedNode?.isOpen) {
         showMessage(t.noGoalSelected, "error");
         return;
       }
@@ -696,6 +713,18 @@ const App: React.FC = () => {
   }, [currentExercise]);
 
   if (initialSequent !== null) return null;
+
+  const selectedNode = proofTree?.selectedNode ?? null;
+  const deleteBranchButton = (
+    <button
+      type="button"
+      className="col-span-2 px-4 py-2.5 text-sm sm:text-base md:px-6 md:py-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg transition-colors border-2 border-slate-200 dark:border-slate-700 enabled:hover:text-red-700 enabled:hover:bg-red-50 enabled:hover:border-red-500 dark:enabled:hover:text-red-100 dark:enabled:hover:bg-red-900/30 disabled:opacity-50 disabled:cursor-not-allowed"
+      disabled={selectedNode?.isOpen !== false}
+      onClick={deleteSelectedBranch}
+    >
+      {t.deleteBranch}
+    </button>
+  );
 
   return (
     <div
@@ -841,7 +870,7 @@ const App: React.FC = () => {
                 {proofTree && (
                   <ProofNodeDisplay
                     node={proofTree.root}
-                    selectedNode={proofTree.selectedNode}
+                    selectedNode={selectedNode}
                     onNodeClick={handleNodeClick}
                     notationRule={notationRule}
                   />
@@ -864,6 +893,7 @@ const App: React.FC = () => {
                 >
                   {t.undo}
                 </button>
+                {deleteBranchButton}
                 <button
                   className={`${isSolving ? "bg-red-50 text-red-700 border-red-500 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-100 dark:border-red-500 dark:hover:bg-red-900/50" : "bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"} px-4 py-2.5 text-sm sm:text-base rounded-lg transition-colors border-2`}
                   onClick={isSolving ? cancelSolve : () => void solveCurrentProof()}
@@ -904,6 +934,7 @@ const App: React.FC = () => {
                   >
                     {t.undo}
                   </button>
+                  {deleteBranchButton}
                   <button
                     className={`${isSolving ? "bg-red-50 text-red-700 border-red-500 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-100 dark:border-red-500 dark:hover:bg-red-900/50" : "bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"} px-6 py-3 rounded-lg transition-colors border-2`}
                     onClick={isSolving ? cancelSolve : () => void solveCurrentProof()}
@@ -1075,6 +1106,7 @@ const App: React.FC = () => {
 
             <RulePanel
               onRuleClick={handleRuleClick}
+              disabled={!selectedNode?.isOpen}
               className={`mb-0 shadow-none w-full flex-1 overflow-y-auto px-3 pb-3 ${!modalState ? "pt-3" : ""}`}
               activeRule={modalState?.action}
             />

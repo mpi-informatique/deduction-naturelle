@@ -134,8 +134,8 @@ export class ProofNode {
     this.id = ProofNode.nextId++;
   }
 
-  static reset(): void {
-    ProofNode.nextId = 1;
+  get isOpen(): boolean {
+    return this.rule === null && !this.isComplete;
   }
 
   clone(): ProofNode {
@@ -229,7 +229,6 @@ export class ProofTree {
     hypotheses: Formula[] = [],
     messages?: Partial<ProofMessages>,
   ) {
-    ProofNode.reset();
     const sequent = new Sequent(hypotheses, goal);
     this.root = new ProofNode(sequent);
     this.selectedNode = this.root;
@@ -266,6 +265,18 @@ export class ProofTree {
     return true;
   }
 
+  deleteSelectedBranch(): boolean {
+    const node = this.selectedNode;
+    if (!node || node.isOpen) return false;
+
+    this.saveState();
+    node.rule = null;
+    node.premises = [];
+    node.dischargedAssumption = null;
+    node.isComplete = false;
+    return true;
+  }
+
   findNodeById(node: ProofNode, id: number): ProofNode | null {
     if (node.id === id) return node;
     for (const premise of node.premises) {
@@ -280,7 +291,7 @@ export class ProofTree {
   }
 
   private findOpenGoalInNode(node: ProofNode): ProofNode | null {
-    if (!node.isComplete && node.rule === null) {
+    if (node.isOpen) {
       return node;
     }
     for (const premise of node.premises) {
@@ -295,7 +306,7 @@ export class ProofTree {
   }
 
   private isNodeComplete(node: ProofNode): boolean {
-    if (!node.isComplete && node.rule === null) return false;
+    if (node.isOpen) return false;
     return node.premises.every((p) => this.isNodeComplete(p));
   }
 

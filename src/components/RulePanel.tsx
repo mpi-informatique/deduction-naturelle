@@ -8,6 +8,7 @@ import { ELIM_RULES, INTRO_RULES } from "../rules";
 
 interface RulePanelProps {
   onRuleClick: (rule: PanelRuleName) => void;
+  disabled: boolean;
   className?: string;
   activeRule?: string;
 }
@@ -30,7 +31,7 @@ const RuleButton: React.FC<RuleButtonProps> = ({
 
   return (
     <button
-      className={`w-full p-0.5 border-2 rounded-lg transition-colors flex flex-col h-[7.5rem] ${isActive ? "border-blue-500 text-blue-700 bg-blue-50 dark:border-slate-500 dark:text-slate-100 dark:bg-slate-700" : "border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800 hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:hover:border-slate-500 dark:hover:text-slate-100 dark:hover:bg-slate-700"}`}
+      className={`w-full p-0.5 border-2 rounded-lg transition-colors flex flex-col h-[7.5rem] disabled:opacity-50 disabled:cursor-not-allowed ${isActive ? "border-blue-500 text-blue-700 bg-blue-50 dark:border-slate-500 dark:text-slate-100 dark:bg-slate-700" : "border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800 enabled:hover:border-blue-500 enabled:hover:text-blue-700 enabled:hover:bg-blue-50 dark:enabled:hover:border-slate-500 dark:enabled:hover:text-slate-100 dark:enabled:hover:bg-slate-700"}`}
       onClick={() => onClick(rule)}
     >
       <div className="font-semibold text-slate-900 dark:text-slate-100 mb-0 flex justify-center">
@@ -53,6 +54,7 @@ const RuleButton: React.FC<RuleButtonProps> = ({
 
 export const RulePanel: React.FC<RulePanelProps> = ({
   onRuleClick,
+  disabled,
   className = "",
   activeRule,
 }) => {
@@ -77,13 +79,14 @@ export const RulePanel: React.FC<RulePanelProps> = ({
   );
 
   return (
-    <div
-      className={`bg-white dark:bg-slate-900 rounded-xl px-2 mb-4 ${className}`}
+    <fieldset
+      disabled={disabled}
+      className={`min-w-0 bg-white dark:bg-slate-900 rounded-xl px-2 mb-4 ${className}`}
     >
       <div className="grid grid-cols-2 gap-3">
         {renderRuleGroup(t.introductionRules, INTRO_RULES)}
         {renderRuleGroup(t.eliminationRules, ELIM_RULES)}
       </div>
-    </div>
+    </fieldset>
   );
 };
