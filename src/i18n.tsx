@@ -46,6 +46,7 @@ interface Translations {
   notationApply: string;
   exportProof: string;
   resetProof: string;
+  resetProofConfirmation: string;
   undo: string;
   deleteBranch: string;
   emptyProofTree: string;
@@ -130,6 +131,7 @@ const translations: Record<Language, Translations> = {
     notationApply: "Appliquer",
     exportProof: "LaTeX",
     resetProof: "Réinitialiser",
+    resetProofConfirmation: "Réinitialiser la preuve et la notation ? Cette action est irréversible.",
     undo: "Annuler",
     deleteBranch: "Supprimer",
     emptyProofTree: "Arbre vide",
@@ -222,6 +224,7 @@ const translations: Record<Language, Translations> = {
     notationApply: "Apply",
     exportProof: "LaTeX",
     resetProof: "Reset",
+    resetProofConfirmation: "Reset the proof and notation? This action cannot be undone.",
     undo: "Undo",
     deleteBranch: "Delete",
     emptyProofTree: "Empty proof tree",

@@ -60,6 +60,7 @@ const App: React.FC = () => {
   const [isRulesDrawerOpen, setIsRulesDrawerOpen] = useState(false);
   const [notationRule, setNotationRule] = useState<NotationRule | null>(null);
   const [isNotationModalOpen, setIsNotationModalOpen] = useState(false);
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [notationInput, setNotationInput] = useState("");
   const [isSolving, setIsSolving] = useState(false);
   const [isFiltersDrawerOpen, setIsFiltersDrawerOpen] = useState(
@@ -157,6 +158,7 @@ const App: React.FC = () => {
       setIsFiltersDrawerOpen(false);
       setNotationRule(null);
       setIsNotationModalOpen(false);
+      setIsResetModalOpen(false);
       setNotationInput("");
       setModalState(null);
       setMessage(null);
@@ -212,6 +214,7 @@ const App: React.FC = () => {
   }, [initialSequent, createCustomSequent, showMessage, t.invalidFormula]);
 
   const resetProof = useCallback(() => {
+    setIsResetModalOpen(false);
     if (parsedExercise) {
       stopSolving();
       const tree = new ProofTree(
@@ -223,6 +226,7 @@ const App: React.FC = () => {
       proofTreeRef.current = tree;
       setNotationRule(null);
       setIsNotationModalOpen(false);
+      setIsResetModalOpen(false);
       setNotationInput("");
       setModalState(null);
       setMessage(null);
@@ -555,7 +559,10 @@ const App: React.FC = () => {
   }, [modalState]);
 
   useEffect(() => {
-    if (!modalState || !isRulesDrawerOpen) return;
+    if (
+      !modalState ||
+      (!isRulesDrawerOpen && !window.matchMedia("(min-width: 768px)").matches)
+    ) return;
     const timeoutId = window.setTimeout(() => {
       panelModalFirstInputRef.current?.focus();
     }, 0);
@@ -707,10 +714,10 @@ const App: React.FC = () => {
 
   return (
     <div
-      className={`${isDarkMode ? "dark" : ""} min-h-screen [--filters-drawer-width:290px] ${isDarkMode ? "bg-slate-900 text-slate-100" : "bg-slate-100 text-slate-800"}`}
+      className={`${isDarkMode ? "dark" : ""} min-h-screen [--filters-drawer-width:290px] [--rules-drawer-width:19rem] ${isDarkMode ? "bg-slate-900 text-slate-100" : "bg-slate-100 text-slate-800"}`}
     >
       <header
-        className={`${isDarkMode ? "bg-slate-950 text-slate-100" : "bg-blue-900 text-white"} sticky top-0 z-30 px-2 py-1.5 ${filterDrawerPadding}`}
+        className={`${isDarkMode ? "bg-slate-950 text-slate-100" : "bg-blue-900 text-white"} sticky top-0 z-30 px-2 py-1.5 ${currentExercise ? "md:pl-[calc(var(--rules-drawer-width)+0.5rem)]" : filterDrawerPadding}`}
       >
         <div className="flex flex-wrap min-[360px]:flex-nowrap items-center justify-between gap-x-2 gap-y-1 sm:gap-3">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
@@ -719,7 +726,7 @@ const App: React.FC = () => {
               aria-label={currentExercise ? t.inferenceRules : t.filters}
               aria-expanded={currentExercise ? isRulesDrawerOpen : isFiltersDrawerOpen}
               aria-controls={currentExercise ? "proof-rules-drawer" : undefined}
-              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
+              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${currentExercise ? "md:hidden" : ""}`}
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
@@ -820,7 +827,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <main className={currentExercise ? "py-2" : `p-2 ${filterDrawerPadding}`}>
+      <main className={currentExercise ? "py-2 md:pl-[var(--rules-drawer-width)]" : `p-2 ${filterDrawerPadding}`}>
         {!currentExercise ? (
           <div className="mx-auto max-w-[112rem]">
             <ExerciseList
@@ -853,7 +860,7 @@ const App: React.FC = () => {
 
             {/* Controls */}
             <div className="mb-2 flex flex-wrap justify-center gap-1.5 px-2">
-              <button type="button" className="proof-control" onClick={resetProof}>
+              <button type="button" className="proof-control" onClick={() => setIsResetModalOpen(true)}>
                 {t.resetProof}
               </button>
               <button type="button" className="proof-control" onClick={undo}>
@@ -937,7 +944,7 @@ const App: React.FC = () => {
           <button
             type="button"
             aria-label={t.closeRules}
-            className={`fixed inset-0 bg-black/30 z-40 transition-opacity duration-300 ${isRulesDrawerOpen
+            className={`fixed inset-0 bg-black/30 z-40 transition-opacity duration-300 md:hidden ${isRulesDrawerOpen
               ? "opacity-100"
               : "invisible opacity-0 pointer-events-none"
               }`}
@@ -946,9 +953,22 @@ const App: React.FC = () => {
 
           <aside
             id="proof-rules-drawer"
-            className={`fixed top-0 left-0 h-full w-[min(19rem,calc(100vw-1rem))] flex flex-col border-r border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700 z-40 transform transition-[transform,visibility] duration-300 ease-out ${isRulesDrawerOpen ? "translate-x-0" : "invisible -translate-x-full"
+            className={`fixed top-0 left-0 h-full w-[min(var(--rules-drawer-width),calc(100vw-1rem))] flex flex-col border-r border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700 z-40 transform transition-[transform,visibility] duration-300 ease-out md:visible md:translate-x-0 ${isRulesDrawerOpen ? "translate-x-0" : "invisible -translate-x-full"
               }`}
           >
+            <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-700 md:hidden">
+              <h2 className="font-semibold">{t.inferenceRules}</h2>
+              <button
+                type="button"
+                aria-label={t.closeRules}
+                onClick={() => setIsRulesDrawerOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-slate-800"
+              >
+                <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
             {modalState && (
               <div className="px-3 pt-3 mb-2 grid grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2">
                 <div className="w-9 h-9" aria-hidden="true" />
@@ -1040,6 +1060,27 @@ const App: React.FC = () => {
           </aside>
         </>
       )}
+
+      <Modal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        title={t.resetProof}
+      >
+        <p>{t.resetProofConfirmation}</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <button
+            type="button"
+            className="modal-btn-cancel"
+            onClick={() => setIsResetModalOpen(false)}
+            autoFocus
+          >
+            {t.cancel}
+          </button>
+          <button type="button" className="modal-btn-confirm" onClick={resetProof}>
+            {t.resetProof}
+          </button>
+        </div>
+      </Modal>
 
       <Modal
         isOpen={isNotationModalOpen}
