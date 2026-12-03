@@ -48,12 +48,15 @@ interface Translations {
   resetProof: string;
   undo: string;
   deleteBranch: string;
+  emptyProofTree: string;
+  missingPremises: string;
   solveProof: string;
   cancelSolve: string;
   nextExercise: string;
 
   // Rule panel
   inferenceRules: string;
+  closeRules: string;
   introductionRules: string;
   eliminationRules: string;
 
@@ -129,12 +132,15 @@ const translations: Record<Language, Translations> = {
     resetProof: "Réinitialiser",
     undo: "Annuler",
     deleteBranch: "Supprimer",
+    emptyProofTree: "Arbre vide",
+    missingPremises: "Prémisse manquante",
     solveProof: "Résoudre",
     cancelSolve: "Arrêter",
     nextExercise: "Suivant",
 
     // Rule panel
     inferenceRules: "Règles d'inférence",
+    closeRules: "Fermer les règles",
     introductionRules: "Introduction",
     eliminationRules: "Élimination",
 
@@ -218,12 +224,15 @@ const translations: Record<Language, Translations> = {
     resetProof: "Reset",
     undo: "Undo",
     deleteBranch: "Delete",
+    emptyProofTree: "Empty proof tree",
+    missingPremises: "Missing premise",
     solveProof: "Solve",
     cancelSolve: "Cancel",
     nextExercise: "Next",
 
     // Rule panel
     inferenceRules: "Inference Rules",
+    closeRules: "Close rules",
     introductionRules: "Introduction",
     eliminationRules: "Elimination",
 
@@ -313,7 +322,7 @@ export const LanguageSelector: FC = () => {
       <button
         onClick={() => setLanguage(nextLanguage)}
         aria-label={language === "fr" ? "Français" : "English"}
-        className="w-11 h-11 p-0 rounded-xl border-2 bg-white/15 text-white border-white/30 hover:bg-white/25 hover:border-white/40 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-100 dark:hover:border-slate-600 transition-colors flex items-center justify-center"
+        className="w-9 h-9 sm:w-11 sm:h-11 p-0 rounded-xl border-2 bg-white/15 text-white border-white/30 hover:bg-white/25 hover:border-white/40 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-100 dark:hover:border-slate-600 transition-colors flex items-center justify-center"
       >
         {language === "fr" ? (
           <svg

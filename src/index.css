@@ -92,10 +92,30 @@
     @apply ring-2 ring-blue-400;
   }
 
+  .proof-control {
+    @apply min-h-9 whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 transition-colors
+      enabled:hover:border-blue-500 enabled:hover:bg-blue-50 enabled:hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50
+      dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:enabled:hover:border-slate-500 dark:enabled:hover:bg-slate-700 dark:enabled:hover:text-slate-100;
+  }
+
+  .proof-control-delete {
+    @apply enabled:hover:border-red-500 enabled:hover:bg-red-50 enabled:hover:text-red-700
+      dark:enabled:hover:border-red-500 dark:enabled:hover:bg-red-900/30 dark:enabled:hover:text-red-100;
+  }
+
+  .proof-control-stop {
+    @apply border-red-500 bg-red-50 text-red-700 enabled:hover:border-red-500 enabled:hover:bg-red-100 enabled:hover:text-red-700
+      dark:border-red-500 dark:bg-red-900/30 dark:text-red-100 dark:enabled:hover:border-red-500 dark:enabled:hover:bg-red-900/50;
+  }
+
+  .proof-control-active {
+    @apply border-blue-500 bg-blue-100 text-blue-800 dark:border-blue-500 dark:bg-blue-900/30 dark:text-blue-100;
+  }
+
   /* Exercise cards */
   .exercise-card {
       @apply bg-white border-2 border-slate-200 
-           rounded-lg p-3 sm:p-4 cursor-pointer w-full text-left
+           rounded-lg px-3 py-2 cursor-pointer w-full text-left
         transition-all duration-200 hover:border-blue-500 hover:bg-blue-50
            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2
            active:scale-[0.99];

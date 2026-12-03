@@ -101,8 +101,6 @@ const FilterDrawer: React.FC<FilterDrawerProps> = ({
   totalCount,
 }) => {
   const { t } = useLanguage();
-  const drawerWidth = 290;
-  const mobileDrawerWidth = `min(${drawerWidth}px, calc(100vw - 1rem))`;
   const difficultyLabels: Record<DifficultyFilter, string> = {
     easy: t.easy,
     medium: t.medium,
@@ -120,9 +118,8 @@ const FilterDrawer: React.FC<FilterDrawerProps> = ({
 
       {/* Drawer */}
       <div
-        className={`fixed top-0 left-0 h-full bg-white dark:bg-slate-900 dark:border-r-2 dark:border-slate-700 z-40 transform transition-transform duration-300 ease-out ${isOpen ? "translate-x-0" : "-translate-x-full"
+        className={`fixed top-0 left-0 h-full w-[min(var(--filters-drawer-width),calc(100vw-1rem))] bg-white dark:bg-slate-900 dark:border-r-2 dark:border-slate-700 z-40 transform transition-transform duration-300 ease-out ${isOpen ? "translate-x-0" : "-translate-x-full"
           }`}
-        style={{ width: mobileDrawerWidth, maxWidth: `${drawerWidth}px` }}
       >
         <div className="flex flex-col h-full">
           {/* Header */}
@@ -428,7 +425,7 @@ export const ExerciseList: React.FC<ExerciseListProps> = ({
 
       {/* Exercise Grid */}
       {filteredExercises.length > 0 ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           {displayedExercises.map((exercise) => (
             <ExerciseCard
               key={getExerciseKey(exercise)}

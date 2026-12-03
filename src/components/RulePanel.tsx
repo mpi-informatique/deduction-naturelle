@@ -31,7 +31,7 @@ const RuleButton: React.FC<RuleButtonProps> = ({
 
   return (
     <button
-      className={`w-full p-0.5 border-2 rounded-lg transition-colors flex flex-col h-[7.5rem] disabled:opacity-50 disabled:cursor-not-allowed ${isActive ? "border-blue-500 text-blue-700 bg-blue-50 dark:border-slate-500 dark:text-slate-100 dark:bg-slate-700" : "border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800 enabled:hover:border-blue-500 enabled:hover:text-blue-700 enabled:hover:bg-blue-50 dark:enabled:hover:border-slate-500 dark:enabled:hover:text-slate-100 dark:enabled:hover:bg-slate-700"}`}
+      className={`flex h-20 w-full flex-col rounded-lg border p-0.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${isActive ? "border-blue-500 text-blue-700 bg-blue-50 dark:border-slate-500 dark:text-slate-100 dark:bg-slate-700" : "border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800 enabled:hover:border-blue-500 enabled:hover:text-blue-700 enabled:hover:bg-blue-50 dark:enabled:hover:border-slate-500 dark:enabled:hover:text-slate-100 dark:enabled:hover:bg-slate-700"}`}
       onClick={() => onClick(rule)}
     >
       <div className="font-semibold text-slate-900 dark:text-slate-100 mb-0 flex justify-center">
@@ -42,7 +42,7 @@ const RuleButton: React.FC<RuleButtonProps> = ({
           <img
             src={imageSrc}
             alt={rule}
-            className="h-auto max-h-14 object-contain dark:invert"
+            className="h-auto max-h-12 object-contain dark:invert"
             style={{ width: `${imageWidthPct}%`, maxWidth: "100%" }}
             loading="lazy"
           />
@@ -62,10 +62,10 @@ export const RulePanel: React.FC<RulePanelProps> = ({
 
   const renderRuleGroup = (title: string, rules: readonly PanelRuleName[]) => (
     <div>
-      <h4 className="font-semibold text-slate-700 dark:text-slate-200 mb-3 text-xs uppercase tracking-wide text-center">
+      <h4 className="mb-1.5 text-center text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-200">
         {title}
       </h4>
-      <div className={`grid gap-3 grid-cols-1`}>
+      <div className="grid grid-cols-1 gap-1.5">
         {rules.map((rule) => (
           <RuleButton
             key={rule}
@@ -81,9 +81,9 @@ export const RulePanel: React.FC<RulePanelProps> = ({
   return (
     <fieldset
       disabled={disabled}
-      className={`min-w-0 bg-white dark:bg-slate-900 rounded-xl px-2 mb-4 ${className}`}
+      className={`min-w-0 bg-white dark:bg-slate-900 ${className}`}
     >
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-1.5">
         {renderRuleGroup(t.introductionRules, INTRO_RULES)}
         {renderRuleGroup(t.eliminationRules, ELIM_RULES)}
       </div>

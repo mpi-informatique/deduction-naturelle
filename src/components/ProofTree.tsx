@@ -10,6 +10,7 @@ import {
 } from "../notation";
 import { Latex } from "./Latex";
 import { ruleLabelLatexByProofRule } from "../ruleLabels";
+import { useLanguage } from "../i18n";
 
 interface ProofNodeDisplayProps {
   node: ProofNode;
@@ -74,6 +75,7 @@ export const ProofNodeDisplay: React.FC<ProofNodeDisplayProps> = ({
   onNodeClick,
   notationRule,
 }) => {
+  const { t } = useLanguage();
   const premisesRef = useRef<HTMLDivElement>(null);
   const conclusionRef = useRef<HTMLDivElement>(null);
   const [lineWidth, setLineWidth] = useState<number>(0);
@@ -104,13 +106,14 @@ export const ProofNodeDisplay: React.FC<ProofNodeDisplayProps> = ({
   };
 
   const ruleLabel = getRuleLabel();
+  const hasMissingPremises = node.premises.includes(null);
 
   return (
     <div className="proof-node">
       {/* Premises */}
       {node.premises.length > 0 && (
         <div ref={premisesRef} className="node-premises">
-          {node.premises.map((premise) => (
+          {node.premises.map((premise) => premise && (
             <ProofNodeDisplay
               key={premise.id}
               node={premise}
@@ -124,11 +127,12 @@ export const ProofNodeDisplay: React.FC<ProofNodeDisplayProps> = ({
 
       {/* Inference line */}
       {node.rule && (
-        <div className="node-line-container">
+        <div className="node-line-container" title={hasMissingPremises ? t.missingPremises : undefined}>
+          {hasMissingPremises && <span className="sr-only">{t.missingPremises}</span>}
           <div className="flex justify-center">
             <div className="relative inline-flex items-center">
               <div
-                className="h-px bg-slate-700 dark:bg-slate-300"
+                className={hasMissingPremises ? "border-t border-dashed border-slate-500 dark:border-slate-400" : "h-px bg-slate-700 dark:bg-slate-300"}
                 style={{ width: `${lineWidth}px`, minWidth: "110px" }}
               />
               <span className="absolute left-full ml-1.5 sm:ml-2 top-1/2 -translate-y-1/2 text-xs sm:text-sm text-slate-900 dark:text-slate-100 font-bold whitespace-nowrap">

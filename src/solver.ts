@@ -77,7 +77,7 @@ const sequentKey = (sequent: Sequent): string => {
 
 const cloneProofTree = (node: ProofNode): ProofNode => {
   const clone = node.clone();
-  clone.premises = node.premises.map((premise) => cloneProofTree(premise));
+  clone.premises = node.premises.map((premise) => premise && cloneProofTree(premise));
   return clone;
 };
 

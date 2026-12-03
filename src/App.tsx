@@ -65,14 +65,9 @@ const App: React.FC = () => {
   const [isFiltersDrawerOpen, setIsFiltersDrawerOpen] = useState(
     () => window.matchMedia("(min-width: 768px)").matches,
   );
-  const rulesDrawerWidth = 440;
-  const filtersDrawerWidth = 300;
-  const activeDrawerWidth = currentExercise ? rulesDrawerWidth : filtersDrawerWidth;
-  const isLeftPanelOpen = currentExercise
-    ? isRulesDrawerOpen
-    : isFiltersDrawerOpen;
-  const desktopDrawerOffset = isLeftPanelOpen ? activeDrawerWidth + 16 : 16;
-  const mobileDrawerWidth = `min(${rulesDrawerWidth}px, calc(100vw - 1rem))`;
+  const filterDrawerPadding = !currentExercise && isFiltersDrawerOpen
+    ? "md:pl-[calc(var(--filters-drawer-width)+0.5rem)]"
+    : "";
 
   const proofMessages = useCallback(() => {
     const entries: Record<ProofMessageKey, string> = {
@@ -154,12 +149,11 @@ const App: React.FC = () => {
         parsed.hypothesesFormulas,
         proofMessages(),
       );
-      const isSmallScreen = window.matchMedia("(max-width: 767px)").matches;
       setCurrentExercise(exercise);
       setParsedExercise(parsed);
       setProofTree(tree);
       proofTreeRef.current = tree;
-      setIsRulesDrawerOpen(!isSmallScreen);
+      setIsRulesDrawerOpen(false);
       setIsFiltersDrawerOpen(false);
       setNotationRule(null);
       setIsNotationModalOpen(false);
@@ -309,9 +303,9 @@ const App: React.FC = () => {
   }, [currentExercise, selectExercise]);
 
   const exportProofToLatex = useCallback(() => {
-    const tree = proofTreeRef.current;
+    const root = proofTreeRef.current?.root;
 
-    if (!tree) {
+    if (!root) {
       showMessage(t.proofNothingToExport, "error");
       return;
     }
@@ -322,7 +316,7 @@ const App: React.FC = () => {
     }
 
     try {
-      const latexDocument = tree.root.toLatexDocument();
+      const latexDocument = root.toLatexDocument();
       void navigator.clipboard
         .writeText(latexDocument)
         .then(() => {
@@ -490,9 +484,7 @@ const App: React.FC = () => {
       }
       handleResult(result);
       setModalState(null);
-      if (window.matchMedia("(max-width: 767px)").matches) {
-        setIsRulesDrawerOpen(false);
-      }
+      setIsRulesDrawerOpen(false);
     },
     [modalState, handleResult, stopSolving],
   );
@@ -690,10 +682,7 @@ const App: React.FC = () => {
       applyRule(ruleName);
       const requiresInlineForm = isModalRuleName(ruleName);
 
-      if (
-        window.matchMedia("(max-width: 767px)").matches &&
-        !requiresInlineForm
-      ) {
+      if (!requiresInlineForm) {
         setIsRulesDrawerOpen(false);
       }
     },
@@ -715,57 +704,44 @@ const App: React.FC = () => {
   if (initialSequent !== null) return null;
 
   const selectedNode = proofTree?.selectedNode ?? null;
-  const deleteBranchButton = (
-    <button
-      type="button"
-      className="col-span-2 px-4 py-2.5 text-sm sm:text-base md:px-6 md:py-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg transition-colors border-2 border-slate-200 dark:border-slate-700 enabled:hover:text-red-700 enabled:hover:bg-red-50 enabled:hover:border-red-500 dark:enabled:hover:text-red-100 dark:enabled:hover:bg-red-900/30 disabled:opacity-50 disabled:cursor-not-allowed"
-      disabled={selectedNode?.isOpen !== false}
-      onClick={deleteSelectedBranch}
-    >
-      {t.deleteBranch}
-    </button>
-  );
 
   return (
     <div
-      className={`${isDarkMode ? "dark" : ""} min-h-screen ${isDarkMode ? "bg-slate-900 text-slate-100" : "bg-slate-100 text-slate-800"}`}
+      className={`${isDarkMode ? "dark" : ""} min-h-screen [--filters-drawer-width:290px] ${isDarkMode ? "bg-slate-900 text-slate-100" : "bg-slate-100 text-slate-800"}`}
     >
       <header
-        className={`${isDarkMode ? "bg-slate-950 text-slate-100" : "bg-blue-900 text-white"} sticky top-0 z-30 py-3 px-3 sm:py-4 sm:px-4 md:pl-[var(--drawer-offset)]`}
-        style={
-          {
-            ["--drawer-offset" as string]: `${desktopDrawerOffset}px`,
-          } as React.CSSProperties
-        }
+        className={`${isDarkMode ? "bg-slate-950 text-slate-100" : "bg-blue-900 text-white"} sticky top-0 z-30 px-2 py-1.5 ${filterDrawerPadding}`}
       >
-        <div className="max-w-[112rem] mx-auto flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap min-[360px]:flex-nowrap items-center justify-between gap-x-2 gap-y-1 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
             <button
               onClick={toggleLeftPanel}
               aria-label={currentExercise ? t.inferenceRules : t.filters}
-              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-11 h-11 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
+              aria-expanded={currentExercise ? isRulesDrawerOpen : isFiltersDrawerOpen}
+              aria-controls={currentExercise ? "proof-rules-drawer" : undefined}
+              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
 
-            <h1 className="text-xl font-bold leading-tight pr-2">
-              <span className="md:hidden">Déduction Naturelle</span>
-              <span className="hidden md:inline">{t.appTitle}</span>
+            <h1 className="text-sm sm:text-lg font-bold leading-tight">
+              <span className="lg:hidden">Déduction Naturelle</span>
+              <span className="hidden lg:inline">{t.appTitle}</span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
             <a
               href="https://mpi-informatique.github.io/"
               title="MPI Informatique"
-              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center h-11 px-3 text-sm font-semibold rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80`}
+              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center h-9 px-2 sm:h-11 sm:px-3 text-sm font-semibold rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80`}
             >MPI</a>
             <button
               onClick={backToExercises}
               aria-label={t.home}
-              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-11 h-11 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
+              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
             >
               <svg
                 className="w-6 h-6"
@@ -787,7 +763,7 @@ const App: React.FC = () => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label={t.github}
-              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-11 h-11 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
+              className={`${isDarkMode ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
             >
               <svg
                 className="w-6 h-6"
@@ -805,7 +781,7 @@ const App: React.FC = () => {
             <button
               onClick={toggleDarkMode}
               aria-label={isDarkMode ? t.lightMode : t.darkMode}
-              className={`${isDarkMode ? "bg-slate-700 hover:bg-slate-600 text-slate-100 border-slate-600" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-11 h-11 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
+              className={`${isDarkMode ? "bg-slate-700 hover:bg-slate-600 text-slate-100 border-slate-600" : "bg-white/15 hover:bg-white/25 text-white border-white/30"} inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent`}
             >
               {isDarkMode ? (
                 <svg
@@ -844,127 +820,77 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <main
-        className="max-w-[112rem] mx-auto p-3 sm:p-4 md:p-6 md:pl-[var(--drawer-offset)]"
-        style={
-          {
-            ["--drawer-offset" as string]: `${desktopDrawerOffset}px`,
-          } as React.CSSProperties
-        }
-      >
+      <main className={currentExercise ? "py-2" : `p-2 ${filterDrawerPadding}`}>
         {!currentExercise ? (
-          <ExerciseList
-            exercises={exercises}
-            onSelect={selectExercise}
-            onCreateCustomSequent={createCustomSequent}
-            isDrawerOpen={isFiltersDrawerOpen}
-            onDrawerOpenChange={setIsFiltersDrawerOpen}
-          />
+          <div className="mx-auto max-w-[112rem]">
+            <ExerciseList
+              exercises={exercises}
+              onSelect={selectExercise}
+              onCreateCustomSequent={createCustomSequent}
+              isDrawerOpen={isFiltersDrawerOpen}
+              onDrawerOpenChange={setIsFiltersDrawerOpen}
+            />
+          </div>
         ) : (
           <>
             {/* Proof Tree */}
             <div
-              className={`${isDarkMode ? "bg-slate-800 border-2 border-slate-700" : "bg-white border-2 border-slate-200"} rounded-xl p-3 sm:p-4 md:p-4 mb-4 min-h-[300px] md:min-h-[400px] overflow-x-auto`}
+              className="mb-2 w-full overflow-x-auto border-y border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800"
             >
-              <div className="w-max min-w-full flex justify-center p-1 sm:p-2 md:p-4">
-                {proofTree && (
+              <div className="flex min-h-24 w-max min-w-full items-center justify-center px-3 py-2">
+                {proofTree?.root ? (
                   <ProofNodeDisplay
                     node={proofTree.root}
                     selectedNode={selectedNode}
                     onNodeClick={handleNodeClick}
                     notationRule={notationRule}
                   />
+                ) : (
+                  <p className="text-sm text-slate-600 dark:text-slate-300">{t.emptyProofTree}</p>
                 )}
               </div>
             </div>
 
             {/* Controls */}
-            <div className="mb-4">
-              <div className="grid grid-cols-2 gap-2 sm:gap-3 md:hidden">
-                <button
-                  className="px-4 py-2.5 text-sm sm:text-base bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                  onClick={resetProof}
-                >
-                  {t.resetProof}
-                </button>
-                <button
-                  className="px-4 py-2.5 text-sm sm:text-base bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                  onClick={undo}
-                >
-                  {t.undo}
-                </button>
-                {deleteBranchButton}
-                <button
-                  className={`${isSolving ? "bg-red-50 text-red-700 border-red-500 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-100 dark:border-red-500 dark:hover:bg-red-900/50" : "bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"} px-4 py-2.5 text-sm sm:text-base rounded-lg transition-colors border-2`}
-                  onClick={isSolving ? cancelSolve : () => void solveCurrentProof()}
-                >
-                  {isSolving ? t.cancelSolve : t.solveProof}
-                </button>
-                <button
-                  className="px-4 py-2.5 text-sm sm:text-base bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                  onClick={exportProofToLatex}
-                >
-                  {t.exportProof}
-                </button>
-                <button
-                  className={`${notationRule ? "bg-blue-100 text-blue-800 border-blue-500 dark:bg-blue-900/30 dark:text-blue-100 dark:border-blue-500" : "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700"} px-4 py-2.5 text-sm sm:text-base hover:text-blue-700 hover:bg-blue-50 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 dark:hover:border-slate-500 hover:border-blue-500`}
-                  onClick={openNotationModal}
-                >
-                  {t.notation}
-                </button>
-                <button
-                  className="px-4 py-2.5 text-sm sm:text-base bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                  onClick={goToNextExercise}
-                >
-                  {t.nextExercise}
-                </button>
-              </div>
-
-              <div className="hidden md:flex md:flex-wrap md:justify-center md:gap-4">
-                <div className="flex flex-wrap justify-center gap-4">
-                  <button
-                    className="px-6 py-3 bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                    onClick={resetProof}
-                  >
-                    {t.resetProof}
-                  </button>
-                  <button
-                    className="px-6 py-3 bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                    onClick={undo}
-                  >
-                    {t.undo}
-                  </button>
-                  {deleteBranchButton}
-                  <button
-                    className={`${isSolving ? "bg-red-50 text-red-700 border-red-500 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-100 dark:border-red-500 dark:hover:bg-red-900/50" : "bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"} px-6 py-3 rounded-lg transition-colors border-2`}
-                    onClick={isSolving ? cancelSolve : () => void solveCurrentProof()}
-                  >
-                    {isSolving ? t.cancelSolve : t.solveProof}
-                  </button>
-                  <button
-                    className="px-6 py-3 bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                    onClick={exportProofToLatex}
-                  >
-                    {t.exportProof}
-                  </button>
-                  <button
-                    className={`${notationRule ? "bg-blue-100 text-blue-800 border-blue-500 dark:bg-blue-900/30 dark:text-blue-100 dark:border-blue-500" : "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700"} px-6 py-3 hover:text-blue-700 hover:bg-blue-50 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 hover:border-blue-500 dark:hover:border-slate-500`}
-                    onClick={openNotationModal}
-                  >
-                    {t.notation}
-                  </button>
-                  <button
-                    className="px-6 py-3 bg-white dark:bg-slate-800 text-slate-900 hover:text-blue-700 hover:bg-blue-50 dark:text-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors border-2 border-slate-200 hover:border-blue-500 dark:border-slate-700 dark:hover:border-slate-500"
-                    onClick={goToNextExercise}
-                  >
-                    {t.nextExercise}
-                  </button>
-                </div>
-              </div>
+            <div className="mb-2 flex flex-wrap justify-center gap-1.5 px-2">
+              <button type="button" className="proof-control" onClick={resetProof}>
+                {t.resetProof}
+              </button>
+              <button type="button" className="proof-control" onClick={undo}>
+                {t.undo}
+              </button>
+              <button
+                type="button"
+                className="proof-control proof-control-delete"
+                disabled={!selectedNode}
+                onClick={deleteSelectedBranch}
+              >
+                {t.deleteBranch}
+              </button>
+              <button
+                type="button"
+                className={`proof-control ${isSolving ? "proof-control-stop" : ""}`}
+                onClick={isSolving ? cancelSolve : () => void solveCurrentProof()}
+              >
+                {isSolving ? t.cancelSolve : t.solveProof}
+              </button>
+              <button type="button" className="proof-control" onClick={exportProofToLatex}>
+                {t.exportProof}
+              </button>
+              <button
+                type="button"
+                className={`proof-control ${notationRule ? "proof-control-active" : ""}`}
+                onClick={openNotationModal}
+              >
+                {t.notation}
+              </button>
+              <button type="button" className="proof-control" onClick={goToNextExercise}>
+                {t.nextExercise}
+              </button>
             </div>
 
             {notationRule && (
-              <div className="mb-4 flex justify-center">
+              <div className="mb-2 flex justify-center px-2">
                 <div className="inline-flex items-center gap-2 rounded-full border-2 border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-900 shadow-sm dark:border-blue-500/60 dark:bg-blue-900/20 dark:text-blue-100">
                   <span>{t.notationCurrent}:</span>
                   <span className="inline-flex items-center gap-1 align-middle rounded-full bg-white/80 px-2 py-1 dark:bg-slate-900/50">
@@ -989,38 +915,39 @@ const App: React.FC = () => {
                 </div>
               </div>
             )}
-
           </>
         )}
-      {/* Message Area */}
-      {message && (
-        <div
-          className={`mb-4 mx-auto inline-flex w-full items-center justify-center rounded-lg px-4 py-2.5 md:px-6 md:py-3 min-h-[42px] md:min-h-[50px] text-center font-semibold ${message.type === "success"
-            ? "bg-green-100 border-2 border-green-500 text-green-800 dark:bg-green-900/30 dark:border-green-500 dark:text-green-200"
-            : message.type === "error"
-              ? "bg-red-100 border-2 border-red-500 text-red-800 dark:bg-red-900/30 dark:border-red-500 dark:text-red-200"
-              : "bg-blue-100 border-2 border-blue-500 text-blue-800 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-200"
-            }`}
-        >
-          {message.text}
-        </div>
-      )}
+        {/* Message Area */}
+        {message && (
+          <div
+            className={`m-2 flex items-center justify-center rounded-lg px-3 py-2 text-center text-sm font-semibold ${message.type === "success"
+              ? "bg-green-100 border-2 border-green-500 text-green-800 dark:bg-green-900/30 dark:border-green-500 dark:text-green-200"
+              : message.type === "error"
+                ? "bg-red-100 border-2 border-red-500 text-red-800 dark:bg-red-900/30 dark:border-red-500 dark:text-red-200"
+                : "bg-blue-100 border-2 border-blue-500 text-blue-800 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-200"
+              }`}
+          >
+            {message.text}
+          </div>
+        )}
       </main>
 
       {currentExercise && (
         <>
-          <div
-            className={`fixed inset-0 bg-black/30 z-40 transition-opacity duration-300 md:hidden ${isRulesDrawerOpen
+          <button
+            type="button"
+            aria-label={t.closeRules}
+            className={`fixed inset-0 bg-black/30 z-40 transition-opacity duration-300 ${isRulesDrawerOpen
               ? "opacity-100"
-              : "opacity-0 pointer-events-none"
+              : "invisible opacity-0 pointer-events-none"
               }`}
             onClick={() => setIsRulesDrawerOpen(false)}
           />
 
           <aside
-            className={`fixed top-0 left-0 h-full flex flex-col bg-white dark:bg-slate-900 dark:border-r dark:border-slate-700 z-40 transform transition-transform duration-300 ease-out ${isRulesDrawerOpen ? "translate-x-0" : "-translate-x-full"
+            id="proof-rules-drawer"
+            className={`fixed top-0 left-0 h-full w-[min(19rem,calc(100vw-1rem))] flex flex-col border-r border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700 z-40 transform transition-[transform,visibility] duration-300 ease-out ${isRulesDrawerOpen ? "translate-x-0" : "invisible -translate-x-full"
               }`}
-            style={{ width: mobileDrawerWidth, maxWidth: `${rulesDrawerWidth}px` }}
           >
             {modalState && (
               <div className="px-3 pt-3 mb-2 grid grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2">
@@ -1107,7 +1034,7 @@ const App: React.FC = () => {
             <RulePanel
               onRuleClick={handleRuleClick}
               disabled={!selectedNode?.isOpen}
-              className={`mb-0 shadow-none w-full flex-1 overflow-y-auto px-3 pb-3 ${!modalState ? "pt-3" : ""}`}
+              className={`w-full flex-1 overflow-y-auto px-2 pb-2 ${!modalState ? "pt-2" : ""}`}
               activeRule={modalState?.action}
             />
           </aside>

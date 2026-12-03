@@ -14,10 +14,10 @@ export const Latex: React.FC<LatexProps> = ({
   inline = true,
   className = "",
 }) => {
-  const formula = inline ? `\\(${math}\\)` : `\\[${math}\\]`;
+  if (!math) return null;
+
+  // Convert the formula before inserting it, since its proof node may be deleted.
   return (
-    <MathJax className={className} inline={inline} dynamic>
-      {formula}
-    </MathJax>
+    <MathJax key={math} className={className} inline={inline} text={math} renderMode="pre" typesettingOptions={{ fn: "tex2chtmlPromise" }} />
   );
 };

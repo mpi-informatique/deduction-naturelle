@@ -86,7 +86,7 @@ const renderProofNodeLatex = (
   }
 
   const lines = node.premises.flatMap((premise) =>
-    renderProofNodeLatex(premise, notationRule),
+    premise ? renderProofNodeLatex(premise, notationRule) : ["\\infer0{?}"],
   );
   const sequentLatex = renderSequentLatex(node.sequent, notationRule);
   const ruleLabelLatex = renderRuleLabelLatex(node);
@@ -125,7 +125,8 @@ export class ProofNode {
 
   public id: number;
   public rule: RuleName | null = null;
-  public premises: ProofNode[] = [];
+  // A null slot preserves the position of a deleted premise in the rule.
+  public premises: (ProofNode | null)[] = [];
   public dischargedAssumption: DischargedAssumption | DischargedPair | null =
     null;
   public isComplete: boolean = false;
@@ -214,12 +215,12 @@ const defaultProofMessages: ProofMessages = {
 };
 
 interface ProofState {
-  root: ProofNode;
-  selectedId: number;
+  root: ProofNode | null;
+  selectedId: number | null;
 }
 
 export class ProofTree {
-  public root: ProofNode;
+  public root: ProofNode | null;
   public selectedNode: ProofNode | null;
   private history: ProofState[] = [];
   private messages: ProofMessages;
@@ -245,11 +246,12 @@ export class ProofTree {
   saveState(): void {
     this.history.push({
       root: this.cloneTree(this.root),
-      selectedId: this.selectedNode?.id ?? this.root.id,
+      selectedId: this.selectedNode?.id ?? null,
     });
   }
 
-  private cloneTree(node: ProofNode): ProofNode {
+  private cloneTree(node: ProofNode | null): ProofNode | null {
+    if (!node) return null;
     const clone = node.clone();
     clone.premises = node.premises.map((p) => this.cloneTree(p));
     return clone;
@@ -259,25 +261,40 @@ export class ProofTree {
     if (this.history.length === 0) return false;
     const state = this.history.pop()!;
     this.root = state.root;
-    this.selectedNode =
-      this.findNodeById(this.root, state.selectedId) ||
-      this.findFirstOpenGoal();
+    this.selectedNode = state.selectedId === null ? null : this.findNodeById(this.root, state.selectedId);
     return true;
   }
 
   deleteSelectedBranch(): boolean {
     const node = this.selectedNode;
-    if (!node || node.isOpen) return false;
+    if (!node || !this.root) return false;
 
-    this.saveState();
-    node.rule = null;
-    node.premises = [];
-    node.dischargedAssumption = null;
-    node.isComplete = false;
+    if (node === this.root) {
+      this.saveState();
+      this.root = null;
+    } else {
+      const parent = this.findParent(this.root, node);
+      if (!parent) return false;
+
+      this.saveState();
+      parent.premises = parent.premises.map((premise) => premise === node ? null : premise);
+    }
+    this.selectedNode = this.findFirstOpenGoal();
     return true;
   }
 
-  findNodeById(node: ProofNode, id: number): ProofNode | null {
+  private findParent(node: ProofNode, child: ProofNode): ProofNode | null {
+    if (node.premises.includes(child)) return node;
+    for (const premise of node.premises) {
+      if (!premise) continue;
+      const parent = this.findParent(premise, child);
+      if (parent) return parent;
+    }
+    return null;
+  }
+
+  findNodeById(node: ProofNode | null, id: number): ProofNode | null {
+    if (!node) return null;
     if (node.id === id) return node;
     for (const premise of node.premises) {
       const found = this.findNodeById(premise, id);
@@ -290,7 +307,8 @@ export class ProofTree {
     return this.findOpenGoalInNode(this.root);
   }
 
-  private findOpenGoalInNode(node: ProofNode): ProofNode | null {
+  private findOpenGoalInNode(node: ProofNode | null): ProofNode | null {
+    if (!node) return null;
     if (node.isOpen) {
       return node;
     }
@@ -305,8 +323,8 @@ export class ProofTree {
     return this.isNodeComplete(this.root);
   }
 
-  private isNodeComplete(node: ProofNode): boolean {
-    if (node.isOpen) return false;
+  private isNodeComplete(node: ProofNode | null): boolean {
+    if (!node || node.isOpen) return false;
     return node.premises.every((p) => this.isNodeComplete(p));
   }
 
