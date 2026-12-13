@@ -89,11 +89,34 @@ interface Translations {
   proofSelectedNotDisjunction: string;
   proofGoalNotNegation: string;
   proofGoalNotExcludedMiddle: string;
+  proofGoalNotUniversal: string;
+  proofGoalNotExistential: string;
+  proofSelectedNotUniversal: string;
+  proofSelectedNotExistential: string;
+  proofGoalNotInstance: string;
+  proofVariableFreeInContext: string;
+  proofVariableFreeInGoal: string;
+  proofVariableFreeInQuantified: string;
+
+  // Quantifier rules
+  forallIntroCondition: string;
+  existsElimCondition: string;
+  forallIntroHint: string;
+  forallElimHint: string;
+  existsIntroHint: string;
+  existsElimHint: string;
 
   // Formula input modal
   confirm: string;
   cancel: string;
   invalidFormula: string;
+  invalidTerm: string;
+  invalidVariable: string;
+  sequentFormulas: string;
+  copyFormula: string;
+  copyFormulaTitle: string;
+  formulaCopied: string;
+  formulaCopyFailed: string;
 }
 
 const translations: Record<Language, Translations> = {
@@ -113,7 +136,8 @@ const translations: Record<Language, Translations> = {
     clearFilters: "Effacer les filtres",
     customSequent: "Séquent personnalisé",
     customSequentModalTitle: "Créer un séquent personnalisé",
-    customSequentSyntaxHelp: "Symboles : !, &, |, ->, 0, 1, ( )",
+    customSequentSyntaxHelp:
+      "Symboles : !, &, |, ->, 0, 1, ( ). Quantificateurs : forall x. X, exists x. X (ou ∀x. X, ∃x. X). Prédicats et termes : P(x, f(y)), x = y.",
     startProof: "Commencer la preuve",
     randomExercise: "Exercices aléatoires",
 
@@ -182,11 +206,40 @@ const translations: Record<Language, Translations> = {
     proofGoalNotNegation: "Le but n'est pas une négation",
     proofGoalNotExcludedMiddle:
       "Le but doit être de la forme A | !A ou !A | A",
+    proofGoalNotUniversal: "Le but n'est pas de la forme ∀x. X",
+    proofGoalNotExistential: "Le but n'est pas de la forme ∃x. X",
+    proofSelectedNotUniversal:
+      "La formule saisie n'est pas de la forme ∀x. X",
+    proofSelectedNotExistential:
+      "La formule saisie n'est pas de la forme ∃x. X",
+    proofGoalNotInstance:
+      "Le but n'est pas de la forme X[t/x] pour la formule ∀x. X saisie",
+    proofVariableFreeInContext:
+      "La variable est libre dans le contexte Γ : choisissez-en une autre",
+    proofVariableFreeInGoal:
+      "La variable quantifiée est libre dans le but : renommez-la (par exemple ∃y. X[y/x])",
+    proofVariableFreeInQuantified:
+      "Cette variable est libre dans la formule quantifiée : choisissez-en une autre",
+
+    // Quantifier rules
+    forallIntroCondition: "x non libre dans Γ",
+    existsElimCondition: "x non libre dans Γ ni dans Y",
+    forallIntroHint: "Variable introduite (non libre dans Γ)",
+    forallElimHint: "Formule ∀x. X dont le but est une instance X[t/x]",
+    existsIntroHint: "Terme t remplaçant x dans le but",
+    existsElimHint: "Formule ∃x. X (x non libre dans Γ ni dans le but)",
 
     // Formula input modal
     confirm: "Confirmer",
     cancel: "Annuler",
     invalidFormula: "Formule invalide",
+    invalidTerm: "Terme invalide",
+    invalidVariable: "Variable invalide",
+    sequentFormulas: "Formules du séquent (cliquer pour insérer) :",
+    copyFormula: "Copier",
+    copyFormulaTitle: "Copier la formule du but sélectionné (ou Ctrl+C)",
+    formulaCopied: "Formule copiée :",
+    formulaCopyFailed: "Impossible de copier la formule.",
     rulesUsed: "Règles",
     syntaxHelp: "Aide",
   },
@@ -206,7 +259,8 @@ const translations: Record<Language, Translations> = {
     clearFilters: "Clear filters",
     customSequent: "Custom Sequent",
     customSequentModalTitle: "Create Custom Sequent",
-    customSequentSyntaxHelp: "Symbols : !, &, |, ->, 0, 1, ( )",
+    customSequentSyntaxHelp:
+      "Symbols: !, &, |, ->, 0, 1, ( ). Quantifiers: forall x. X, exists x. X (or ∀x. X, ∃x. X). Predicates and terms: P(x, f(y)), x = y.",
     startProof: "Start Proof",
     randomExercise: "Random Exercises",
 
@@ -271,11 +325,38 @@ const translations: Record<Language, Translations> = {
     proofGoalNotNegation: "Goal is not a negation",
     proofGoalNotExcludedMiddle:
       "Goal must be of the form A | !A or !A | A",
+    proofGoalNotUniversal: "Goal is not of the form ∀x. X",
+    proofGoalNotExistential: "Goal is not of the form ∃x. X",
+    proofSelectedNotUniversal: "The formula entered is not of the form ∀x. X",
+    proofSelectedNotExistential: "The formula entered is not of the form ∃x. X",
+    proofGoalNotInstance:
+      "Goal is not of the form X[t/x] for the formula ∀x. X entered",
+    proofVariableFreeInContext:
+      "The variable is free in the context Γ: choose another one",
+    proofVariableFreeInGoal:
+      "The quantified variable is free in the goal: rename it (for instance ∃y. X[y/x])",
+    proofVariableFreeInQuantified:
+      "This variable is free in the quantified formula: choose another one",
+
+    // Quantifier rules
+    forallIntroCondition: "x not free in Γ",
+    existsElimCondition: "x free neither in Γ nor in Y",
+    forallIntroHint: "Variable introduced (not free in Γ)",
+    forallElimHint: "Formula ∀x. X of which the goal is an instance X[t/x]",
+    existsIntroHint: "Term t replacing x in the goal",
+    existsElimHint: "Formula ∃x. X (x free neither in Γ nor in the goal)",
 
     // Formula input modal
     confirm: "Confirm",
     cancel: "Cancel",
     invalidFormula: "Invalid formula",
+    invalidTerm: "Invalid term",
+    invalidVariable: "Invalid variable",
+    sequentFormulas: "Formulas of the sequent (click to insert):",
+    copyFormula: "Copy",
+    copyFormulaTitle: "Copy the formula of the selected goal (or Ctrl+C)",
+    formulaCopied: "Formula copied:",
+    formulaCopyFailed: "Unable to copy the formula.",
     rulesUsed: "Rules",
     syntaxHelp: "Help",
   },

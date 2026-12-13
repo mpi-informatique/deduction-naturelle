@@ -1,9 +1,20 @@
-import { Formula } from "./formulas";
+import {
+  Formula,
+  freeVariablesOf,
+  instantiateForPart,
+  instantiateUniversal,
+  isExcludedMiddleFormula,
+  matchFormula,
+} from "./formulas";
 import { ProofNode } from "./proof";
+import { RuleName } from "./rules";
 import { Sequent } from "./sequent";
+import { Term, freshVariable } from "./terms";
 
 const DEFAULT_MAX_DEPTH = 18;
 const DEFAULT_YIELD_AFTER_STEPS = 250;
+// Terms tried as witnesses for ∃i.
+const MAX_WITNESS_TERMS = 6;
 
 class SolverAbortedError extends Error {
   constructor() {
@@ -31,19 +42,6 @@ export interface ProofSearchResult {
   aborted: boolean;
 }
 
-const isExcludedMiddleFormula = (formula: Formula): boolean => {
-  if (formula.type !== "or") {
-    return false;
-  }
-
-  const { left, right } = formula;
-
-  return (
-    (right.type === "neg" && left.equals(right.inner)) ||
-    (left.type === "neg" && right.equals(left.inner))
-  );
-};
-
 const pause = async (): Promise<void> => {
   await new Promise<void>((resolve) => {
     globalThis.setTimeout(resolve, 0);
@@ -52,20 +50,21 @@ const pause = async (): Promise<void> => {
 
 const formulaKey = (formula: Formula): string => formula.toString();
 
-const normalizeContext = (context: Formula[]): Formula[] => {
+const uniqueFormulas = (formulas: Formula[]): Formula[] => {
   const byKey = new Map<string, Formula>();
-
-  context.forEach((formula) => {
+  formulas.forEach((formula) => {
     const key = formulaKey(formula);
     if (!byKey.has(key)) {
       byKey.set(key, formula);
     }
   });
-
-  return [...byKey.entries()]
-    .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
-    .map(([, formula]) => formula);
+  return [...byKey.values()];
 };
+
+const normalizeContext = (context: Formula[]): Formula[] =>
+  uniqueFormulas(context).sort((left, right) =>
+    formulaKey(left).localeCompare(formulaKey(right)),
+  );
 
 const sequentKey = (sequent: Sequent): string => {
   const context = normalizeContext(sequent.context)
@@ -88,36 +87,16 @@ const makeLeaf = (sequent: Sequent, rule: "axiom" | "te"): ProofNode => {
   return node;
 };
 
-const makeUnaryNode = (
+const makeNode = (
   sequent: Sequent,
-  rule:
-    | "imp-intro"
-    | "and-elim-left"
-    | "and-elim-right"
-    | "or-intro-left"
-    | "or-intro-right"
-    | "neg-intro"
-    | "bot-elim"
-    | "raa",
-  premise: ProofNode,
+  rule: Exclude<RuleName, "axiom" | "te">,
+  premises: ProofNode[],
   discharged?: { formula: Formula },
 ): ProofNode => {
   const node = new ProofNode(sequent.clone());
   node.rule = rule;
-  node.premises = [premise];
+  node.premises = premises;
   node.dischargedAssumption = discharged ?? null;
-  return node;
-};
-
-const makeBinaryNode = (
-  sequent: Sequent,
-  rule: "imp-elim" | "and-intro" | "neg-elim",
-  left: ProofNode,
-  right: ProofNode,
-): ProofNode => {
-  const node = new ProofNode(sequent.clone());
-  node.rule = rule;
-  node.premises = [left, right];
   return node;
 };
 
@@ -129,47 +108,21 @@ const makeOrElimNode = (
   left: Formula,
   right: Formula,
 ): ProofNode => {
-  const node = new ProofNode(sequent.clone());
-  node.rule = "or-elim";
-  node.premises = [disjunctionProof, leftBranch, rightBranch];
+  const node = makeNode(sequent, "or-elim", [
+    disjunctionProof,
+    leftBranch,
+    rightBranch,
+  ]);
   node.dischargedAssumption = { left, right };
   return node;
 };
 
-const collectSubformulas = (formula: Formula, acc: Map<string, Formula>): void => {
-  const key = formulaKey(formula);
-  if (acc.has(key)) {
-    return;
-  }
-
-  acc.set(key, formula);
-
-  switch (formula.type) {
-    case "neg":
-      collectSubformulas(formula.inner, acc);
-      break;
-    case "and":
-    case "or":
-    case "imp":
-      collectSubformulas(formula.left, acc);
-      collectSubformulas(formula.right, acc);
-      break;
-    default:
-      break;
-  }
-};
-
-const buildFormulaPool = (goal: Formula, context: Formula[]): Formula[] => {
-  const formulas = new Map<string, Formula>();
-
-  collectSubformulas(goal, formulas);
-  context.forEach((formula) => collectSubformulas(formula, formulas));
-  formulas.set(formulaKey(Formula.bot()), Formula.bot());
-
-  return [...formulas.values()].sort((left, right) =>
-    formulaKey(left).localeCompare(formulaKey(right)),
-  );
-};
+const buildFormulaPool = (goal: Formula, context: Formula[]): Formula[] =>
+  normalizeContext([
+    ...goal.subformulas(),
+    ...context.flatMap((formula) => formula.subformulas()),
+    Formula.bot(),
+  ]);
 
 const prioritizeFormulas = (candidates: Formula[], context: Formula[]): Formula[] => {
   const normalizedContext = normalizeContext(context);
@@ -200,6 +153,7 @@ class ProofSearcher {
   private readonly signal?: AbortSignal;
   private readonly onProgress?: (progress: ProofSearchProgress) => void;
   private readonly formulaPool: Formula[];
+  private readonly isFirstOrder: boolean;
   private readonly cache = new Map<string, ProofNode | null>();
   private expandedNodes = 0;
   private sinceLastYield = 0;
@@ -214,6 +168,9 @@ class ProofSearcher {
     this.signal = options.signal;
     this.onProgress = options.onProgress;
     this.formulaPool = buildFormulaPool(rootGoal, rootContext);
+    this.isFirstOrder = [rootGoal, ...rootContext].some(
+      (formula) => formula.isFirstOrder,
+    );
   }
 
   async search(): Promise<ProofSearchResult> {
@@ -338,81 +295,90 @@ class ProofSearcher {
       return makeLeaf(sequent, "te");
     }
 
-    switch (sequent.goal.type) {
+    const goal = sequent.goal;
+    const provePremise = (premise: Sequent) =>
+      this.prove(premise, depth - 1, trail, currentDepth + 1);
+
+    switch (goal.type) {
       case "imp": {
-        const antecedent = sequent.goal.left;
-        const consequent = sequent.goal.right;
-        const premiseSequent = sequent.addToContext(antecedent).withGoal(consequent);
-        const premise = await this.prove(premiseSequent, depth - 1, trail, currentDepth + 1);
+        const antecedent = goal.left;
+        const premise = await provePremise(
+          sequent.addToContext(antecedent).withGoal(goal.right),
+        );
         if (!premise) {
           return null;
         }
 
-        return makeUnaryNode(sequent, "imp-intro", premise, {
+        return makeNode(sequent, "imp-intro", [premise], {
           formula: antecedent.clone(),
         });
       }
 
       case "and": {
-        const leftProof = await this.prove(
-          sequent.withGoal(sequent.goal.left),
-          depth - 1,
-          trail,
-          currentDepth + 1,
-        );
+        const leftProof = await provePremise(sequent.withGoal(goal.left));
         if (!leftProof) {
           return null;
         }
 
-        const rightProof = await this.prove(
-          sequent.withGoal(sequent.goal.right),
-          depth - 1,
-          trail,
-          currentDepth + 1,
-        );
+        const rightProof = await provePremise(sequent.withGoal(goal.right));
         if (!rightProof) {
           return null;
         }
 
-        return makeBinaryNode(sequent, "and-intro", leftProof, rightProof);
+        return makeNode(sequent, "and-intro", [leftProof, rightProof]);
       }
 
       case "or": {
-        const leftProof = await this.prove(
-          sequent.withGoal(sequent.goal.left),
-          depth - 1,
-          trail,
-          currentDepth + 1,
-        );
+        const leftProof = await provePremise(sequent.withGoal(goal.left));
         if (leftProof) {
-          return makeUnaryNode(sequent, "or-intro-left", leftProof);
+          return makeNode(sequent, "or-intro-left", [leftProof]);
         }
 
-        const rightProof = await this.prove(
-          sequent.withGoal(sequent.goal.right),
-          depth - 1,
-          trail,
-          currentDepth + 1,
-        );
+        const rightProof = await provePremise(sequent.withGoal(goal.right));
         if (rightProof) {
-          return makeUnaryNode(sequent, "or-intro-right", rightProof);
+          return makeNode(sequent, "or-intro-right", [rightProof]);
         }
 
         return null;
       }
 
       case "neg": {
-        const premiseSequent = sequent
-          .addToContext(sequent.goal.inner)
-          .withGoal(Formula.bot());
-        const premise = await this.prove(premiseSequent, depth - 1, trail, currentDepth + 1);
+        const premise = await provePremise(
+          sequent.addToContext(goal.inner).withGoal(Formula.bot()),
+        );
         if (!premise) {
           return null;
         }
 
-        return makeUnaryNode(sequent, "neg-intro", premise, {
-          formula: sequent.goal.inner.clone(),
+        return makeNode(sequent, "neg-intro", [premise], {
+          formula: goal.inner.clone(),
         });
+      }
+
+      case "forall": {
+        // Keep the bound variable unless it is free in the context.
+        const eigenvariable = freshVariable(
+          goal.variable,
+          freeVariablesOf([...sequent.context, goal]),
+        );
+        const body =
+          eigenvariable === goal.variable
+            ? goal.body
+            : goal.body.substituteVariable(goal.variable, Term.var(eigenvariable));
+        const premise = await provePremise(sequent.withGoal(body));
+        return premise ? makeNode(sequent, "forall-intro", [premise]) : null;
+      }
+
+      case "exists": {
+        for (const witness of this.witnessTerms(sequent)) {
+          const premise = await provePremise(
+            sequent.withGoal(goal.body.substituteVariable(goal.variable, witness)),
+          );
+          if (premise) {
+            return makeNode(sequent, "exists-intro", [premise]);
+          }
+        }
+        return null;
       }
 
       default:
@@ -426,84 +392,65 @@ class ProofSearcher {
     trail: Set<string>,
     currentDepth: number,
   ): Promise<ProofNode | null> {
-    const implicationCandidates = this.prioritizeImplicationCandidates(sequent.goal);
+    const provePremise = (premise: Sequent) =>
+      this.prove(premise, depth - 1, trail, currentDepth + 1);
+    const candidates = this.candidateFormulas(sequent);
 
-    for (const implication of implicationCandidates) {
-      const implicationProof = await this.prove(
-        sequent.withGoal(implication),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+    if (this.isFirstOrder) {
+      for (const universal of this.universalCandidates(candidates, sequent.goal)) {
+        const premise = await provePremise(sequent.withGoal(universal));
+        if (premise) {
+          return makeNode(sequent, "forall-elim", [premise]);
+        }
+      }
+    }
+
+    for (const implication of this.implicationCandidates(candidates, sequent.goal)) {
+      const implicationProof = await provePremise(sequent.withGoal(implication));
       if (!implicationProof) {
         continue;
       }
 
-      const antecedentProof = await this.prove(
-        sequent.withGoal(implication.left),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+      const antecedentProof = await provePremise(sequent.withGoal(implication.left));
       if (!antecedentProof) {
         continue;
       }
 
-      return makeBinaryNode(sequent, "imp-elim", implicationProof, antecedentProof);
+      return makeNode(sequent, "imp-elim", [implicationProof, antecedentProof]);
     }
 
-    const conjunctionCandidates = this.prioritizeConjunctionCandidates(sequent.goal);
-
-    for (const conjunction of conjunctionCandidates) {
-      const premise = await this.prove(
-        sequent.withGoal(conjunction),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+    for (const conjunction of this.conjunctionCandidates(candidates, sequent.goal)) {
+      const premise = await provePremise(sequent.withGoal(conjunction));
       if (!premise) {
         continue;
       }
 
       if (conjunction.left.equals(sequent.goal)) {
-        return makeUnaryNode(sequent, "and-elim-left", premise);
+        return makeNode(sequent, "and-elim-left", [premise]);
       }
 
-      return makeUnaryNode(sequent, "and-elim-right", premise);
+      return makeNode(sequent, "and-elim-right", [premise]);
     }
 
-    const disjunctionCandidates = this.prioritizeDisjunctionCandidates(
-      sequent.goal,
+    const disjunctionCandidates = prioritizeFormulas(
+      candidates.filter(
+        (formula) => formula.type === "or" && !formula.equals(sequent.goal),
+      ),
       sequent.context,
     );
 
     for (const disjunction of disjunctionCandidates) {
-      const disjunctionProof = await this.prove(
-        sequent.withGoal(disjunction),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+      const disjunctionProof = await provePremise(sequent.withGoal(disjunction));
       if (!disjunctionProof) {
         continue;
       }
 
-      const leftBranch = await this.prove(
-        sequent.addToContext(disjunction.left),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+      const leftBranch = await provePremise(sequent.addToContext(disjunction.left));
       if (!leftBranch) {
         continue;
       }
 
-      const rightBranch = await this.prove(
-        sequent.addToContext(disjunction.right),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+      const rightBranch = await provePremise(sequent.addToContext(disjunction.right));
       if (!rightBranch) {
         continue;
       }
@@ -518,32 +465,32 @@ class ProofSearcher {
       );
     }
 
+    if (this.isFirstOrder) {
+      const existsElimProof = await this.tryExistsElim(sequent, candidates, provePremise);
+      if (existsElimProof) {
+        return existsElimProof;
+      }
+    }
+
     if (sequent.goal.type === "bot") {
-      const contradiction = await this.tryContradiction(sequent, depth, trail, currentDepth);
+      const contradiction = await this.tryContradiction(sequent, candidates, provePremise);
       if (contradiction) {
         return contradiction;
       }
     } else {
-      const bottomProof = await this.prove(
-        sequent.withGoal(Formula.bot()),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+      const bottomProof = await provePremise(sequent.withGoal(Formula.bot()));
       if (bottomProof) {
-        return makeUnaryNode(sequent, "bot-elim", bottomProof);
+        return makeNode(sequent, "bot-elim", [bottomProof]);
       }
 
-      const raaPremise = await this.prove(
-        sequent.addToContext(Formula.neg(sequent.goal)).withGoal(Formula.bot()),
-        depth - 1,
-        trail,
-        currentDepth + 1,
+      const negatedGoal = Formula.neg(sequent.goal);
+      const raaPremise = await provePremise(
+        sequent.addToContext(negatedGoal).withGoal(Formula.bot()),
       );
 
       if (raaPremise) {
-        return makeUnaryNode(sequent, "raa", raaPremise, {
-          formula: Formula.neg(sequent.goal).clone(),
+        return makeNode(sequent, "raa", [raaPremise], {
+          formula: negatedGoal.clone(),
         });
       }
     }
@@ -553,71 +500,157 @@ class ProofSearcher {
 
   private async tryContradiction(
     sequent: Sequent,
-    depth: number,
-    trail: Set<string>,
-    currentDepth: number,
+    candidates: Formula[],
+    provePremise: (premise: Sequent) => Promise<ProofNode | null>,
   ): Promise<ProofNode | null> {
-    const candidates = prioritizeFormulas(this.formulaPool, sequent.context);
-
-    for (const candidate of candidates) {
-      const positiveProof = await this.prove(
-        sequent.withGoal(candidate),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+    for (const candidate of prioritizeFormulas(candidates, sequent.context)) {
+      const positiveProof = await provePremise(sequent.withGoal(candidate));
       if (!positiveProof) {
         continue;
       }
 
-      const negativeProof = await this.prove(
-        sequent.withGoal(Formula.neg(candidate)),
-        depth - 1,
-        trail,
-        currentDepth + 1,
-      );
+      const negativeProof = await provePremise(sequent.withGoal(Formula.neg(candidate)));
       if (!negativeProof) {
         continue;
       }
 
-      return makeBinaryNode(sequent, "neg-elim", positiveProof, negativeProof);
+      return makeNode(sequent, "neg-elim", [positiveProof, negativeProof]);
     }
 
     return null;
   }
 
-  private prioritizeImplicationCandidates(goal: Formula): Formula[] {
+  private async tryExistsElim(
+    sequent: Sequent,
+    candidates: Formula[],
+    provePremise: (premise: Sequent) => Promise<ProofNode | null>,
+  ): Promise<ProofNode | null> {
+    const existentials = prioritizeFormulas(
+      candidates.filter((formula) => formula.type === "exists"),
+      sequent.context,
+    );
+
+    for (const existential of existentials) {
+      const variable = existential.variable;
+      const alreadyUsed = sequent.context.some(
+        (hypothesis) =>
+          matchFormula(existential.body, hypothesis, new Set([variable])) !== null,
+      );
+      if (alreadyUsed) {
+        continue;
+      }
+
+      // The witness must be free neither in the context nor in the goal.
+      const witnessVariable = freshVariable(
+        variable,
+        freeVariablesOf([...sequent.context, sequent.goal, existential]),
+      );
+      const renamed =
+        witnessVariable === variable
+          ? existential
+          : Formula.exists(
+              witnessVariable,
+              existential.body.substituteVariable(variable, Term.var(witnessVariable)),
+            );
+
+      const existentialProof = await provePremise(sequent.withGoal(renamed));
+      if (!existentialProof) {
+        continue;
+      }
+
+      const witnessProof = await provePremise(sequent.addToContext(renamed.body));
+      if (!witnessProof) {
+        continue;
+      }
+
+      return makeNode(sequent, "exists-elim", [existentialProof, witnessProof], {
+        formula: renamed.body.clone(),
+      });
+    }
+
+    return null;
+  }
+
+  /**
+   * Formulas the search may introduce: subformulas of the exercise, plus in
+   * first-order logic those of the current sequent (instances created by the
+   * quantifier rules).
+   */
+  private candidateFormulas(sequent: Sequent): Formula[] {
+    if (!this.isFirstOrder) {
+      return this.formulaPool;
+    }
+    return uniqueFormulas([
+      ...this.formulaPool,
+      ...sequent.goal.subformulas(),
+      ...sequent.context.flatMap((formula) => formula.subformulas()),
+    ]);
+  }
+
+  private universalCandidates(candidates: Formula[], goal: Formula): Formula[] {
     return prioritizeFormulas(
-      this.formulaPool.filter(
-        (formula): formula is Formula =>
-          formula.type === "imp" && formula.right.equals(goal),
+      uniqueFormulas(
+        candidates
+          .filter((formula) => formula.type === "forall")
+          .map((universal) => instantiateUniversal(universal, goal))
+          .filter((formula): formula is Formula => formula !== null),
       ),
       this.rootContext,
     );
   }
 
-  private prioritizeConjunctionCandidates(goal: Formula): Formula[] {
+  private implicationCandidates(candidates: Formula[], goal: Formula): Formula[] {
     return prioritizeFormulas(
-      this.formulaPool.filter(
-        (formula): formula is Formula =>
-          formula.type === "and" &&
-          (formula.left.equals(goal) || formula.right.equals(goal)),
+      uniqueFormulas(
+        candidates
+          .filter((formula) => formula.type === "imp")
+          .map((implication) => instantiateForPart(implication, implication.right, goal))
+          .filter((formula): formula is Formula => formula !== null),
       ),
       this.rootContext,
     );
   }
 
-  private prioritizeDisjunctionCandidates(
-    goal: Formula,
-    context: Formula[],
-  ): Formula[] {
+  private conjunctionCandidates(candidates: Formula[], goal: Formula): Formula[] {
     return prioritizeFormulas(
-      this.formulaPool.filter(
-        (formula): formula is Formula =>
-          formula.type === "or" && !formula.equals(goal),
+      uniqueFormulas(
+        candidates
+          .filter((formula) => formula.type === "and")
+          .flatMap((conjunction) => [
+            instantiateForPart(conjunction, conjunction.left, goal),
+            instantiateForPart(conjunction, conjunction.right, goal),
+          ])
+          .filter((formula): formula is Formula => formula !== null),
       ),
-      context,
+      this.rootContext,
     );
+  }
+
+  /** Terms tried for ∃i: free variables of the sequent, then terms built on them. */
+  private witnessTerms(sequent: Sequent): Term[] {
+    const goal = sequent.goal;
+    const freeVariables = freeVariablesOf([...sequent.context, goal]);
+    const terms = new Map<string, Term>();
+    const addTerm = (term: Term) => {
+      const key = term.toString();
+      if (!terms.has(key)) {
+        terms.set(key, term);
+      }
+    };
+
+    freeVariablesOf(sequent.context).forEach((variable) => addTerm(Term.var(variable)));
+    freeVariables.forEach((variable) => addTerm(Term.var(variable)));
+
+    [...sequent.context, goal, ...this.rootContext, this.rootGoal]
+      .flatMap((formula) => formula.subterms())
+      .filter((term) => !term.isVariable)
+      .filter((term) => [...term.variables()].every((variable) => freeVariables.has(variable)))
+      .forEach(addTerm);
+
+    // Any element of the domain will do when nothing is known.
+    addTerm(Term.var(freshVariable(goal.variable, freeVariables)));
+
+    return [...terms.values()].slice(0, MAX_WITNESS_TERMS);
   }
 }
 

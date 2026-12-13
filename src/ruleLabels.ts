@@ -35,6 +35,10 @@ const panelRuleSpecByRule: Record<PanelRuleName, PanelRuleSpec> = {
   "neg-elim": { widthPct: 78, latexLabel: "\\neg_{e}" },
   "bot-elim": { widthPct: 40, latexLabel: "\\bot_{e}" },
   raa: { widthPct: 56, latexLabel: "\\mathrm{raa}" },
+  "forall-intro": { widthPct: 44, latexLabel: "\\forall_{i}" },
+  "forall-elim": { widthPct: 50, latexLabel: "\\forall_{e}" },
+  "exists-intro": { widthPct: 50, latexLabel: "\\exists_{i}" },
+  "exists-elim": { widthPct: 88, latexLabel: "\\exists_{e}" },
 };
 
 export const ruleLabelLatexByPanelRule: Record<PanelRuleName, string> =

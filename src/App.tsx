@@ -1,7 +1,8 @@
 // Main App component
 
 import React, { useState, useCallback, useRef, useEffect, startTransition } from "react";
-import { Formula, FormulaParser } from "./formulas";
+import { Formula, FormulaParser, splitFormulaList } from "./formulas";
+import { Term } from "./terms";
 import { ProofTree, ProofResult, ProofNode, ProofMessageKey } from "./proof";
 import { solveProof } from "./solver";
 import {
@@ -27,11 +28,57 @@ interface Message {
   type: MessageType;
 }
 
+type RuleInput =
+  | { kind: "formula"; formula: Formula }
+  | { kind: "term"; term: Term }
+  | { kind: "variable"; name: string };
+
 interface ModalConfig {
-  formulaTemplate?: string;
-  variableNames?: string[];
   action: ModalRuleName;
+  // What the input fields hold. Formula fields are combined through
+  // formulaTemplate, where {Name} stands for the field Name.
+  inputKind: RuleInput["kind"];
+  // Input fields, also used as placeholders.
+  variableNames: string[];
+  formulaTemplate?: string;
+  hint?: string;
 }
+
+// Connectives that need parentheses when inserted inside a formula.
+const LOOSE_FORMULA_TYPES = new Set(["and", "or", "imp", "forall", "exists"]);
+
+const applyRuleInput = (
+  tree: ProofTree,
+  action: ModalRuleName,
+  input: RuleInput,
+): ProofResult | null => {
+  if (input.kind === "term") {
+    return action === "exists-intro" ? tree.applyExistsIntro(input.term) : null;
+  }
+  if (input.kind === "variable") {
+    return action === "forall-intro" ? tree.applyForallIntro(input.name) : null;
+  }
+
+  const { formula } = input;
+  switch (action) {
+    case "imp-elim":
+      return tree.applyImpElim(formula);
+    case "and-elim-left":
+      return tree.applyAndElimLeft(formula);
+    case "and-elim-right":
+      return tree.applyAndElimRight(formula);
+    case "or-elim":
+      return tree.applyOrElim(formula);
+    case "neg-elim":
+      return tree.applyNegElim(formula);
+    case "forall-elim":
+      return tree.applyForallElim(formula);
+    case "exists-elim":
+      return tree.applyExistsElim(formula);
+    default:
+      return null;
+  }
+};
 
 const App: React.FC = () => {
   const { t } = useLanguage();
@@ -56,7 +103,8 @@ const App: React.FC = () => {
   const [panelModalValues, setPanelModalValues] = useState<
     Record<string, string>
   >({});
-  const panelModalFirstInputRef = useRef<HTMLInputElement | null>(null);
+  const panelInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const activeInputNameRef = useRef<string | null>(null);
   const [isRulesDrawerOpen, setIsRulesDrawerOpen] = useState(false);
   const [notationRule, setNotationRule] = useState<NotationRule | null>(null);
   const [isNotationModalOpen, setIsNotationModalOpen] = useState(false);
@@ -87,6 +135,14 @@ const App: React.FC = () => {
       proofSelectedNotDisjunction: t.proofSelectedNotDisjunction,
       proofGoalNotNegation: t.proofGoalNotNegation,
       proofGoalNotExcludedMiddle: t.proofGoalNotExcludedMiddle,
+      proofGoalNotUniversal: t.proofGoalNotUniversal,
+      proofGoalNotExistential: t.proofGoalNotExistential,
+      proofSelectedNotUniversal: t.proofSelectedNotUniversal,
+      proofSelectedNotExistential: t.proofSelectedNotExistential,
+      proofGoalNotInstance: t.proofGoalNotInstance,
+      proofVariableFreeInContext: t.proofVariableFreeInContext,
+      proofVariableFreeInGoal: t.proofVariableFreeInGoal,
+      proofVariableFreeInQuantified: t.proofVariableFreeInQuantified,
     };
     return entries;
   }, [t]);
@@ -209,8 +265,7 @@ const App: React.FC = () => {
     }
 
     const [context, goal] = parts;
-    const hypotheses = context.split(",").map((formula) => formula.trim()).filter(Boolean);
-    createCustomSequent(goal.trim(), hypotheses);
+    createCustomSequent(goal.trim(), splitFormulaList(context));
   }, [initialSequent, createCustomSequent, showMessage, t.invalidFormula]);
 
   const resetProof = useCallback(() => {
@@ -267,11 +322,9 @@ const App: React.FC = () => {
         return;
       }
 
-      const formulas = trimmedInput
-        .split(/[\n,]+/)
-        .map((value) => value.trim())
-        .filter(Boolean)
-        .map((value) => FormulaParser.parse(value));
+      const formulas = splitFormulaList(trimmedInput).map((value) =>
+        FormulaParser.parse(value),
+      );
 
       if (formulas.length === 1) {
         setNotationRule({
@@ -306,6 +359,25 @@ const App: React.FC = () => {
     selectExercise(exercises[nextIndex]);
   }, [currentExercise, selectExercise]);
 
+  const copyToClipboard = useCallback(
+    (getText: () => string, successMessage: string, failureMessage: string) => {
+      if (!navigator.clipboard?.writeText) {
+        showMessage(failureMessage, "error");
+        return;
+      }
+
+      try {
+        void navigator.clipboard.writeText(getText()).then(
+          () => showMessage(successMessage, "success"),
+          () => showMessage(failureMessage, "error"),
+        );
+      } catch {
+        showMessage(failureMessage, "error");
+      }
+    },
+    [showMessage],
+  );
+
   const exportProofToLatex = useCallback(() => {
     const root = proofTreeRef.current?.root;
 
@@ -314,24 +386,46 @@ const App: React.FC = () => {
       return;
     }
 
-    if (!navigator.clipboard?.writeText) {
-      showMessage(t.proofExportFailed, "error");
+    copyToClipboard(
+      () => root.toLatexDocument(),
+      t.proofExportedToClipboard,
+      t.proofExportFailed,
+    );
+  }, [copyToClipboard, showMessage, t]);
+
+  // Copies the goal of the selected sequent in a form accepted by the input
+  // fields, to paste it into a rule input or a custom sequent.
+  const copySelectedFormula = useCallback(() => {
+    const goal = proofTreeRef.current?.selectedNode?.sequent.goal;
+    if (!goal) {
+      showMessage(t.noGoalSelected, "error");
       return;
     }
+    const text = goal.toText();
+    copyToClipboard(() => text, `${t.formulaCopied} ${text}`, t.formulaCopyFailed);
+  }, [copyToClipboard, showMessage, t]);
 
-    try {
-      const latexDocument = root.toLatexDocument();
-      void navigator.clipboard
-        .writeText(latexDocument)
-        .then(() => {
-          showMessage(t.proofExportedToClipboard, "success");
-        })
-        .catch(() => {
-          showMessage(t.proofExportFailed, "error");
-        });
-    } catch {
-      showMessage(t.proofExportFailed, "error");
-    }
+  // Ctrl+C without any text selection copies the selected goal.
+  useEffect(() => {
+    const handleCopy = (event: ClipboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest("input, textarea, [contenteditable='true']") ||
+        window.getSelection()?.toString() ||
+        !event.clipboardData
+      ) {
+        return;
+      }
+      const goal = proofTreeRef.current?.selectedNode?.sequent.goal;
+      if (!goal) return;
+      const text = goal.toText();
+      event.clipboardData.setData("text/plain", text);
+      event.preventDefault();
+      showMessage(`${t.formulaCopied} ${text}`, "success");
+    };
+
+    document.addEventListener("copy", handleCopy);
+    return () => document.removeEventListener("copy", handleCopy);
   }, [showMessage, t]);
 
   const undo = useCallback(() => {
@@ -461,31 +555,14 @@ const App: React.FC = () => {
   );
 
   const handleModalSubmit = useCallback(
-    (formula: Formula) => {
+    (input: RuleInput) => {
       stopSolving();
       const tree = proofTreeRef.current;
-      if (!tree?.selectedNode?.isOpen) return;
+      if (!tree?.selectedNode?.isOpen || !modalState) return;
 
-      let result: ProofResult;
-      switch (modalState?.action) {
-        case "imp-elim":
-          result = tree.applyImpElim(formula);
-          break;
-        case "and-elim-left":
-          result = tree.applyAndElimLeft(formula);
-          break;
-        case "and-elim-right":
-          result = tree.applyAndElimRight(formula);
-          break;
-        case "or-elim":
-          result = tree.applyOrElim(formula);
-          break;
-        case "neg-elim":
-          result = tree.applyNegElim(formula);
-          break;
-        default:
-          return;
-      }
+      const result = applyRuleInput(tree, modalState.action, input);
+      if (!result) return;
+
       handleResult(result);
       setModalState(null);
       setIsRulesDrawerOpen(false);
@@ -496,34 +573,39 @@ const App: React.FC = () => {
   const submitPanelRuleInput = useCallback(() => {
     if (!modalState) return;
 
+    const { inputKind, variableNames } = modalState;
+    const invalidInputLabel =
+      inputKind === "term"
+        ? t.invalidTerm
+        : inputKind === "variable"
+          ? t.invalidVariable
+          : t.invalidFormula;
+    const values = variableNames.map((variableName) =>
+      (panelModalValues[variableName] ?? "").trim(),
+    );
+    const missingIndex = values.findIndex((value) => !value);
+    if (missingIndex >= 0) {
+      showMessage(`${invalidInputLabel}: ${variableNames[missingIndex]}`, "error");
+      return;
+    }
+
     try {
-      const variableNames = modalState.variableNames ?? [];
-      let formulaText = "";
-
-      if (variableNames.length > 0) {
-        formulaText = modalState.formulaTemplate ?? "";
-        for (const variableName of variableNames) {
-          const variableValue = (panelModalValues[variableName] ?? "").trim();
-          if (!variableValue) {
-            showMessage(`${t.invalidFormula}: ${variableName}`, "error");
-            return;
-          }
-          formulaText = formulaText
-            .split(`{${variableName}}`)
-            .join(`(${variableValue})`);
-        }
+      let input: RuleInput;
+      if (inputKind === "term") {
+        input = { kind: "term", term: FormulaParser.parseTerm(values[0]) };
+      } else if (inputKind === "variable") {
+        input = { kind: "variable", name: FormulaParser.parseVariable(values[0]) };
       } else {
-        formulaText = (panelModalValues.formula ?? "").trim();
-        if (!formulaText) {
-          showMessage(`${t.invalidFormula}`, "error");
-          return;
-        }
+        const formulaText = variableNames.reduce(
+          (text, variableName, index) =>
+            text.split(`{${variableName}}`).join(`(${values[index]})`),
+          modalState.formulaTemplate ?? "",
+        );
+        input = { kind: "formula", formula: FormulaParser.parse(formulaText) };
       }
-
-      const formula = FormulaParser.parse(formulaText);
-      handleModalSubmit(formula);
+      handleModalSubmit(input);
     } catch (e) {
-      showMessage(`${t.invalidFormula}: ${(e as Error).message}`, "error");
+      showMessage(`${invalidInputLabel}: ${(e as Error).message}`, "error");
     }
   }, [modalState, panelModalValues, handleModalSubmit, showMessage, t]);
 
@@ -540,34 +622,50 @@ const App: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!modalState) {
-      setPanelModalValues({});
-      return;
-    }
-
-    const variableNames = modalState.variableNames ?? [];
-    if (variableNames.length > 0) {
-      const nextValues: Record<string, string> = {};
-      variableNames.forEach((variableName) => {
-        nextValues[variableName] = "";
-      });
-      setPanelModalValues(nextValues);
-      return;
-    }
-
-    setPanelModalValues({ formula: "" });
-  }, [modalState]);
-
-  useEffect(() => {
     if (
       !modalState ||
       (!isRulesDrawerOpen && !window.matchMedia("(min-width: 768px)").matches)
     ) return;
     const timeoutId = window.setTimeout(() => {
-      panelModalFirstInputRef.current?.focus();
+      const firstName = modalState.variableNames[0];
+      const input = panelInputRefs.current[firstName];
+      if (!input) return;
+      activeInputNameRef.current = firstName;
+      input.focus();
     }, 0);
     return () => window.clearTimeout(timeoutId);
   }, [modalState, isRulesDrawerOpen]);
+
+  // Inserts a formula of the sequent at the cursor of the last focused field.
+  const insertIntoRuleInput = useCallback(
+    (formula: Formula) => {
+      if (!modalState) return;
+      const activeName = activeInputNameRef.current;
+      const name =
+        activeName && modalState.variableNames.includes(activeName)
+          ? activeName
+          : modalState.variableNames[0];
+      const input = panelInputRefs.current[name];
+      const current = panelModalValues[name] ?? "";
+      const start = input?.selectionStart ?? current.length;
+      const end = input?.selectionEnd ?? current.length;
+      const before = current.slice(0, start);
+      const after = current.slice(end);
+      const text = formula.toText();
+      const inserted =
+        (before.trim() || after.trim()) && LOOSE_FORMULA_TYPES.has(formula.type)
+          ? `(${text})`
+          : text;
+      const caret = before.length + inserted.length;
+
+      setPanelModalValues((prev) => ({ ...prev, [name]: before + inserted + after }));
+      window.requestAnimationFrame(() => {
+        input?.focus();
+        input?.setSelectionRange(caret, caret);
+      });
+    },
+    [modalState, panelModalValues],
+  );
 
   const applyRule = useCallback(
     (ruleName: RuleName) => {
@@ -581,6 +679,12 @@ const App: React.FC = () => {
 
       const node = proofTree.selectedNode;
       let result: ProofResult;
+
+      // Opens the input fields of the rule, empty.
+      const openRuleInput = (config: ModalConfig) => {
+        setPanelModalValues({});
+        setModalState(config);
+      };
 
       switch (ruleName) {
         case "axiom": {
@@ -606,10 +710,11 @@ const App: React.FC = () => {
           break;
 
         case "imp-elim":
-          setModalState({
+          openRuleInput({
             formulaTemplate: `({X}) -> (${node.sequent.goal.toString()})`,
             variableNames: ["X"],
             action: "imp-elim",
+            inputKind: "formula",
           });
           return;
 
@@ -618,18 +723,20 @@ const App: React.FC = () => {
           break;
 
         case "and-elim-left":
-          setModalState({
+          openRuleInput({
             formulaTemplate: `(${node.sequent.goal.toString()}) & ({Y})`,
             variableNames: ["Y"],
             action: "and-elim-left",
+            inputKind: "formula",
           });
           return;
 
         case "and-elim-right":
-          setModalState({
+          openRuleInput({
             formulaTemplate: `({X}) & (${node.sequent.goal.toString()})`,
             variableNames: ["X"],
             action: "and-elim-right",
+            inputKind: "formula",
           });
           return;
 
@@ -642,10 +749,11 @@ const App: React.FC = () => {
           break;
 
         case "or-elim":
-          setModalState({
+          openRuleInput({
             formulaTemplate: "{X} | {Y}",
             variableNames: ["X", "Y"],
             action: "or-elim",
+            inputKind: "formula",
           });
           return;
 
@@ -658,10 +766,11 @@ const App: React.FC = () => {
             showMessage(t.goalMustBeFalsum, "error");
             return;
           }
-          setModalState({
+          openRuleInput({
             formulaTemplate: "{X}",
             variableNames: ["X"],
             action: "neg-elim",
+            inputKind: "formula",
           });
           return;
 
@@ -672,6 +781,52 @@ const App: React.FC = () => {
         case "raa":
           result = proofTree.applyraa();
           break;
+
+        case "forall-intro":
+          if (node.sequent.goal.type !== "forall") {
+            showMessage(t.proofGoalNotUniversal, "error");
+            return;
+          }
+          openRuleInput({
+            action: "forall-intro",
+            inputKind: "variable",
+            variableNames: ["x"],
+            hint: t.forallIntroHint,
+          });
+          return;
+
+        case "forall-elim":
+          openRuleInput({
+            action: "forall-elim",
+            inputKind: "formula",
+            variableNames: ["∀x. X"],
+            formulaTemplate: "{∀x. X}",
+            hint: t.forallElimHint,
+          });
+          return;
+
+        case "exists-intro":
+          if (node.sequent.goal.type !== "exists") {
+            showMessage(t.proofGoalNotExistential, "error");
+            return;
+          }
+          openRuleInput({
+            action: "exists-intro",
+            inputKind: "term",
+            variableNames: ["t"],
+            hint: t.existsIntroHint,
+          });
+          return;
+
+        case "exists-elim":
+          openRuleInput({
+            action: "exists-elim",
+            inputKind: "formula",
+            variableNames: ["∃x. X"],
+            formulaTemplate: "{∃x. X}",
+            hint: t.existsElimHint,
+          });
+          return;
 
         default:
           showMessage(t.unknownRule, "error");
@@ -711,6 +866,19 @@ const App: React.FC = () => {
   if (initialSequent !== null) return null;
 
   const selectedNode = proofTree?.selectedNode ?? null;
+  // Hypotheses and goal of the selected sequent, offered for insertion in the
+  // formula fields of a rule.
+  const sequentFormulas = selectedNode
+    ? [...selectedNode.sequent.context, selectedNode.sequent.goal].filter(
+      (formula, index, all) =>
+        all.findIndex((other) => other.toString() === formula.toString()) === index,
+    )
+    : [];
+  const isFirstOrderExercise = parsedExercise
+    ? [parsedExercise.goalFormula, ...parsedExercise.hypothesesFormulas].some(
+      (formula) => formula.isFirstOrder,
+    )
+    : false;
 
   return (
     <div
@@ -881,6 +1049,15 @@ const App: React.FC = () => {
               >
                 {isSolving ? t.cancelSolve : t.solveProof}
               </button>
+              <button
+                type="button"
+                className="proof-control"
+                disabled={!selectedNode}
+                title={t.copyFormulaTitle}
+                onClick={copySelectedFormula}
+              >
+                {t.copyFormula}
+              </button>
               <button type="button" className="proof-control" onClick={exportProofToLatex}>
                 {t.exportProof}
               </button>
@@ -969,60 +1146,47 @@ const App: React.FC = () => {
                 </svg>
               </button>
             </div>
+            {modalState?.hint && (
+              <p className="px-3 pt-3 text-center text-xs text-slate-600 dark:text-slate-300">
+                {modalState.hint}
+              </p>
+            )}
             {modalState && (
-              <div className="px-3 pt-3 mb-2 grid grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2">
+              <div className={`px-3 ${modalState.hint ? "pt-1.5" : "pt-3"} mb-2 grid grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2`}>
                 <div className="w-9 h-9" aria-hidden="true" />
                 <div className="justify-self-center w-full max-w-md">
-                  {modalState.variableNames &&
-                    modalState.variableNames.length > 0 ? (
-                    <div
-                      className={`${modalState.variableNames.length === 2 ? "grid grid-cols-2 gap-2" : "flex justify-center"}`}
-                    >
-                      {modalState.variableNames.map((variableName, index) => (
-                        <div key={variableName}>
-                          <div className="flex items-center gap-2">
-                            <input
-                              ref={
-                                index === 0
-                                  ? panelModalFirstInputRef
-                                  : undefined
-                              }
-                              type="text"
-                              className="modal-input text-center"
-                              style={{ height: "2.125rem" }}
-                              placeholder={variableName}
-                              aria-label={variableName}
-                              value={panelModalValues[variableName] ?? ""}
-                              onChange={(e) => {
-                                const nextValue = e.target.value;
-                                setPanelModalValues((prev) => ({
-                                  ...prev,
-                                  [variableName]: nextValue,
-                                }));
-                              }}
-                              onKeyDown={handlePanelRuleInputKeyDown}
-                            />
-                          </div>
+                  <div
+                    className={`${modalState.variableNames.length === 2 ? "grid grid-cols-2 gap-2" : "flex justify-center"}`}
+                  >
+                    {modalState.variableNames.map((variableName) => (
+                      <div key={variableName}>
+                        <div className="flex items-center gap-2">
+                          <input
+                            ref={(element) => {
+                              panelInputRefs.current[variableName] = element;
+                            }}
+                            onFocus={() => {
+                              activeInputNameRef.current = variableName;
+                            }}
+                            type="text"
+                            className="modal-input text-center"
+                            style={{ height: "2.125rem" }}
+                            placeholder={variableName}
+                            aria-label={variableName}
+                            value={panelModalValues[variableName] ?? ""}
+                            onChange={(e) => {
+                              const nextValue = e.target.value;
+                              setPanelModalValues((prev) => ({
+                                ...prev,
+                                [variableName]: nextValue,
+                              }));
+                            }}
+                            onKeyDown={handlePanelRuleInputKeyDown}
+                          />
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex justify-center">
-                      <div className="flex w-full max-w-md items-center gap-2">
-                        <input
-                          ref={panelModalFirstInputRef}
-                          type="text"
-                          className="modal-input text-center max-w-md"
-                          style={{ height: "2.125rem" }}
-                          value={panelModalValues.formula ?? ""}
-                          onChange={(e) =>
-                            setPanelModalValues({ formula: e.target.value })
-                          }
-                          onKeyDown={handlePanelRuleInputKeyDown}
-                        />
                       </div>
-                    </div>
-                  )}
+                    ))}
+                  </div>
                 </div>
                 <div className="w-9 h-9" aria-hidden="true" />
               </div>
@@ -1048,6 +1212,28 @@ const App: React.FC = () => {
                     {t.confirm}
                   </button>
                 </div>
+                {modalState.inputKind === "formula" && sequentFormulas.length > 0 && (
+                  <div className="mt-2">
+                    <p className="mb-1 text-center text-xs text-slate-600 dark:text-slate-300">
+                      {t.sequentFormulas}
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {sequentFormulas.map((formula) => (
+                        <button
+                          key={formula.toString()}
+                          type="button"
+                          className="formula-chip"
+                          title={formula.toText()}
+                          // Keeps the focus (and the cursor) in the input field.
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => insertIntoRuleInput(formula)}
+                        >
+                          <Latex math={formula.toLatex()} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1056,6 +1242,7 @@ const App: React.FC = () => {
               disabled={!selectedNode?.isOpen}
               className={`w-full flex-1 overflow-y-auto px-2 pb-2 ${!modalState ? "pt-2" : ""}`}
               activeRule={modalState?.action}
+              showQuantifierRules={isFirstOrderExercise}
             />
           </aside>
         </>

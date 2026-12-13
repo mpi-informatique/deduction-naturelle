@@ -1,4 +1,4 @@
-import { Formula } from "./formulas";
+import { Formula, formulaToLatex } from "./formulas";
 
 export type NotationRule =
   | {
@@ -10,66 +10,16 @@ export type NotationRule =
       formulas: Formula[];
     };
 
-const FORMULA_PRECEDENCE = {
-  var: 100,
-  bot: 100,
-  neg: 90,
-  and: 70,
-  or: 60,
-  imp: 50,
-} as const;
-
 export const renderFormulaWithNotationLatex = (
   formula: Formula,
   notationRule?: NotationRule | null,
-): string => {
-  const renderWithPrecedence = (
-    currentFormula: Formula,
-    parentPrecedence: number,
-  ): string => {
-    if (
-      notationRule?.type === "formula" &&
-      currentFormula.equals(notationRule.formula)
-    ) {
-      return "\\varphi";
-    }
-
-    const currentPrecedence = FORMULA_PRECEDENCE[currentFormula.type];
-    let result: string;
-
-    switch (currentFormula.type) {
-      case "var":
-        result = currentFormula.name;
-        break;
-      case "bot":
-        result = "\\bot";
-        break;
-      case "neg":
-        result = `\\neg ${renderWithPrecedence(currentFormula.inner, currentPrecedence)}`;
-        break;
-      case "and":
-        result = `${renderWithPrecedence(currentFormula.left, currentPrecedence)} \\land ${renderWithPrecedence(currentFormula.right, currentPrecedence + 1)}`;
-        break;
-      case "or":
-        result = `${renderWithPrecedence(currentFormula.left, currentPrecedence)} \\lor ${renderWithPrecedence(currentFormula.right, currentPrecedence + 1)}`;
-        break;
-      case "imp":
-        result = `${renderWithPrecedence(currentFormula.left, currentPrecedence + 1)} \\to ${renderWithPrecedence(currentFormula.right, currentPrecedence)}`;
-        break;
-      default:
-        result = "?";
-        break;
-    }
-
-    if (currentPrecedence < parentPrecedence) {
-      return `(${result})`;
-    }
-
-    return result;
-  };
-
-  return renderWithPrecedence(formula, 0);
-};
+): string =>
+  formulaToLatex(formula, (currentFormula) =>
+    notationRule?.type === "formula" &&
+    currentFormula.equals(notationRule.formula)
+      ? "\\varphi"
+      : null,
+  );
 
 export const renderContextWithNotationLatex = (
   context: Formula[],

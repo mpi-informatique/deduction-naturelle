@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import { Exercise, getExerciseKey } from "../exercises";
-import { FormulaParser } from "../formulas";
+import { FormulaParser, splitFormulaList } from "../formulas";
 import { useLanguage } from "../i18n";
 import { RULE_OPERATORS, RuleOperator } from "../rules";
 import { Latex } from "./Latex";
@@ -86,6 +86,8 @@ const operatorLatexByFilter: Record<RuleOperator, string> = {
   bot: "\\bot",
   raa: "\\mathrm{raa}",
   te: "\\mathrm{te}",
+  forall: "\\forall",
+  exists: "\\exists",
 };
 
 const FilterDrawer: React.FC<FilterDrawerProps> = ({
@@ -312,10 +314,7 @@ export const ExerciseList: React.FC<ExerciseListProps> = ({
     const goal = customGoal.trim();
     if (!goal) return;
 
-    const hypotheses = customHypotheses
-      .split(",")
-      .map((h) => h.trim())
-      .filter(Boolean);
+    const hypotheses = splitFormulaList(customHypotheses);
 
     try {
       FormulaParser.parse(goal);

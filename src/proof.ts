@@ -1,6 +1,11 @@
 // Proof tree structure and logic with full sequents
 
-import { Formula } from "./formulas";
+import {
+  Formula,
+  findInstanceTerm,
+  freeVariablesOf,
+  isExcludedMiddleFormula,
+} from "./formulas";
 import {
   NotationRule,
   renderContextWithNotationLatex,
@@ -9,19 +14,7 @@ import {
 } from "./notation";
 import { RuleName } from "./rules";
 import { Sequent } from "./sequent";
-
-const isExcludedMiddleFormula = (formula: Formula): boolean => {
-  if (formula.type !== "or") {
-    return false;
-  }
-
-  const { left, right } = formula;
-
-  return (
-    (right.type === "neg" && left.equals(right.inner)) ||
-    (left.type === "neg" && right.equals(left.inner))
-  );
-};
+import { Term } from "./terms";
 
 export interface DischargedAssumption {
   formula: Formula;
@@ -48,6 +41,10 @@ const exportedRuleLatexByRule: Record<RuleName, string> = {
   "neg-elim": "\\neg_{e}",
   "bot-elim": "\\bot_{e}",
   raa: "\\mathrm{raa}",
+  "forall-intro": "\\forall_{i}",
+  "forall-elim": "\\forall_{e}",
+  "exists-intro": "\\exists_{i}",
+  "exists-elim": "\\exists_{e}",
 };
 
 const renderContextLatex = (
@@ -188,7 +185,15 @@ export type ProofMessageKey =
   | "proofGoalNotDisjunction"
   | "proofSelectedNotDisjunction"
   | "proofGoalNotNegation"
-  | "proofGoalNotExcludedMiddle";
+  | "proofGoalNotExcludedMiddle"
+  | "proofGoalNotUniversal"
+  | "proofGoalNotExistential"
+  | "proofSelectedNotUniversal"
+  | "proofSelectedNotExistential"
+  | "proofGoalNotInstance"
+  | "proofVariableFreeInContext"
+  | "proofVariableFreeInGoal"
+  | "proofVariableFreeInQuantified";
 
 type ProofMessages = Record<ProofMessageKey, string>;
 
@@ -212,6 +217,15 @@ const defaultProofMessages: ProofMessages = {
   proofGoalNotNegation: "Goal is not a negation",
   proofGoalNotExcludedMiddle:
     "Goal must be of the form A \\lor \\neg A or \\neg A \\lor A",
+  proofGoalNotUniversal: "Goal is not a universal formula",
+  proofGoalNotExistential: "Goal is not an existential formula",
+  proofSelectedNotUniversal: "Selected formula is not a universal formula",
+  proofSelectedNotExistential: "Selected formula is not an existential formula",
+  proofGoalNotInstance: "Goal is not an instance of the universal formula",
+  proofVariableFreeInContext: "The variable is free in the context",
+  proofVariableFreeInGoal: "The variable is free in the goal",
+  proofVariableFreeInQuantified:
+    "The new variable is free in the quantified formula",
 };
 
 interface ProofState {
@@ -624,6 +638,132 @@ export class ProofTree {
     node.dischargedAssumption = { formula: negGoal };
 
     this.selectedNode = premise;
+    return { success: true };
+  }
+
+  /**
+   * ∀i: from Γ ⊢ φ[y/x] deduce Γ ⊢ ∀x.φ, where the variable y (x by default)
+   * is not free in Γ.
+   */
+  applyForallIntro(variable?: string): ProofResult {
+    if (!this.selectedNode) return this.fail("noGoalSelected");
+
+    const node = this.selectedNode;
+    const goal = node.sequent.goal;
+
+    if (goal.type !== "forall") {
+      return this.fail("proofGoalNotUniversal");
+    }
+
+    const eigenvariable = variable ?? goal.variable;
+    const renamed = eigenvariable !== goal.variable;
+
+    // Renaming ∀x.φ into ∀y.φ[y/x] must not capture a free y.
+    if (renamed && goal.hasFreeVariable(eigenvariable)) {
+      return this.fail("proofVariableFreeInQuantified");
+    }
+
+    if (freeVariablesOf(node.sequent.context).has(eigenvariable)) {
+      return this.fail("proofVariableFreeInContext");
+    }
+
+    this.saveState();
+    const body = renamed
+      ? goal.body.substituteVariable(goal.variable, Term.var(eigenvariable))
+      : goal.body;
+    const premise = new ProofNode(node.sequent.withGoal(body));
+
+    node.rule = "forall-intro";
+    node.premises = [premise];
+
+    this.selectedNode = premise;
+    return { success: true };
+  }
+
+  /**
+   * ∀e: from Γ ⊢ ∀x.φ deduce Γ ⊢ φ[t/x]. The term t is found by matching the
+   * goal against φ.
+   */
+  applyForallElim(universal: Formula): ProofResult {
+    if (!this.selectedNode) return this.fail("noGoalSelected");
+
+    const node = this.selectedNode;
+
+    if (universal.type !== "forall") {
+      return this.fail("proofSelectedNotUniversal");
+    }
+
+    if (!findInstanceTerm(universal, node.sequent.goal)) {
+      return this.fail("proofGoalNotInstance");
+    }
+
+    this.saveState();
+    const premise = new ProofNode(node.sequent.withGoal(universal));
+
+    node.rule = "forall-elim";
+    node.premises = [premise];
+
+    this.selectedNode = premise;
+    return { success: true };
+  }
+
+  /** ∃i: from Γ ⊢ φ[t/x] deduce Γ ⊢ ∃x.φ. */
+  applyExistsIntro(term: Term): ProofResult {
+    if (!this.selectedNode) return this.fail("noGoalSelected");
+
+    const node = this.selectedNode;
+    const goal = node.sequent.goal;
+
+    if (goal.type !== "exists") {
+      return this.fail("proofGoalNotExistential");
+    }
+
+    this.saveState();
+    const instance = goal.body.substituteVariable(goal.variable, term);
+    const premise = new ProofNode(node.sequent.withGoal(instance));
+
+    node.rule = "exists-intro";
+    node.premises = [premise];
+
+    this.selectedNode = premise;
+    return { success: true };
+  }
+
+  /**
+   * ∃e: from Γ ⊢ ∃x.φ and Γ, φ ⊢ ψ deduce Γ ⊢ ψ, where x is free neither in
+   * Γ nor in ψ. Another variable can be used by writing the formula ∃y.φ[y/x],
+   * which is equal to ∃x.φ up to renaming.
+   */
+  applyExistsElim(existential: Formula): ProofResult {
+    if (!this.selectedNode) return this.fail("noGoalSelected");
+
+    const node = this.selectedNode;
+    const { context, goal } = node.sequent;
+
+    if (existential.type !== "exists") {
+      return this.fail("proofSelectedNotExistential");
+    }
+
+    const variable = existential.variable;
+
+    if (freeVariablesOf(context).has(variable)) {
+      return this.fail("proofVariableFreeInContext");
+    }
+
+    if (goal.hasFreeVariable(variable)) {
+      return this.fail("proofVariableFreeInGoal");
+    }
+
+    this.saveState();
+    const witness = existential.body;
+    const premise1 = new ProofNode(node.sequent.withGoal(existential));
+    const premise2 = new ProofNode(node.sequent.addToContext(witness));
+
+    node.rule = "exists-elim";
+    node.premises = [premise1, premise2];
+    node.dischargedAssumption = { formula: witness };
+
+    this.selectedNode = premise1;
     return { success: true };
   }
 }
